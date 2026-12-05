@@ -1,11 +1,14 @@
 export interface Args {
-  command: 'analyze' | 'why';
+  command: 'analyze' | 'why' | 'verify';
   target?: string;
   folder: string;
   all: boolean;
   json: boolean;
   dir?: string;
   noCache: boolean;
+  base?: string;
+  tests?: boolean;
+  types?: boolean;
 }
 
 export function parseArgs(argv: string[]): Args | 'help' | 'version' {
@@ -18,6 +21,13 @@ export function parseArgs(argv: string[]): Args | 'help' | 'version' {
     if (a === '--all') args.all = true;
     else if (a === '--json') args.json = true;
     else if (a === '--no-cache') args.noCache = true;
+    else if (a === '--no-tests') args.tests = false;
+    else if (a === '--no-types') args.types = false;
+    else if (a === '--base') {
+      const v = argv[++i];
+      if (!v) throw new UsageError('--base needs a commit, for example: bloatless verify --base main');
+      args.base = v;
+    } else if (a.startsWith('--base=')) args.base = a.slice('--base='.length);
     else if (a === '--dir') {
       const v = argv[++i];
       if (!v) throw new UsageError('--dir needs a folder, for example: bloatless --dir dist');
@@ -31,6 +41,9 @@ export function parseArgs(argv: string[]): Args | 'help' | 'version' {
     args.target = positional[1];
     if (!args.target) throw new UsageError('Tell me what to look for, for example: bloatless why chart.js');
     args.folder = positional[2] ?? '.';
+  } else if (positional[0] === 'verify') {
+    args.command = 'verify';
+    args.folder = positional[1] ?? '.';
   } else if (positional[0]) {
     args.folder = positional[0];
   }

@@ -1,9 +1,31 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { brotliCompressSync, constants } from 'node:zlib';
 import type { ChunkNode, ModuleNode, PackageRef } from '../types.ts';
 import { bytesPerSource } from './vlq.ts';
+
+const realNodeModules = new Map<string, string | undefined>();
+
+/**
+ * When node_modules is a symlink, as it is in the worktree verify builds,
+ * bundlers report real paths outside the project. Map those back so module
+ * ids match between builds.
+ */
+function nodeModulesTarget(root: string): string | undefined {
+  if (!realNodeModules.has(root)) {
+    let target: string | undefined;
+    try {
+      const link = join(root, 'node_modules');
+      const real = realpathSync(link);
+      target = real !== resolve(link) ? real : undefined;
+    } catch {
+      target = undefined;
+    }
+    realNodeModules.set(root, target);
+  }
+  return realNodeModules.get(root);
+}
 
 /** Turn any bundler's module id into a stable path relative to the project root. */
 export function normalizeId(rawId: string, root: string): string {
@@ -11,7 +33,14 @@ export function normalizeId(rawId: string, root: string): string {
   const q = id.indexOf('?');
   if (q !== -1) id = id.slice(0, q);
   if (id.startsWith('file://')) id = new URL(id).pathname;
-  if (isAbsolute(id)) id = relative(root, id);
+  if (isAbsolute(id)) {
+    const target = nodeModulesTarget(root);
+    if (target && (id === target || id.startsWith(target + sep))) {
+      id = 'node_modules' + id.slice(target.length);
+    } else {
+      id = relative(root, id);
+    }
+  }
   id = id.split(sep).join('/');
   if (id.startsWith('./')) id = id.slice(2);
   return id;

@@ -1,6 +1,6 @@
 {
   "name": "bloatless",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Find what makes your JavaScript heavy, in plain words, sorted by how much you'd save. Works with any bundler.",
   "type": "module",
   "license": "MIT",

@@ -1,0 +1,199 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { analyze, directDepsOf } from './analyze.ts';
+import { runTests, runTypes, type CheckResult } from './checks-run.ts';
+import { detectProject } from './detect.ts';
+import { addWorktree, gitInfo, removeWorktree, resolveRef } from './git.ts';
+import { baselinePath, buildModuleMap } from './map.ts';
+import type { Finding, ModuleMap, Report } from './types.ts';
+
+export interface VerifyOptions {
+  /** The commit to compare against. Defaults to HEAD. */
+  base?: string;
+  /** Run the project's tests. Defaults to true. */
+  tests?: boolean;
+  /** Run the type check. Defaults to true. */
+  types?: boolean;
+  onStatus?: (message: string) => void;
+}
+
+export interface PageChange {
+  name: string;
+  /** Compressed first-load bytes before the change, if the page existed. */
+  before?: number;
+  after?: number;
+  delta: number;
+}
+
+export interface FindingChange {
+  title: string;
+  savings: number;
+}
+
+export interface VerifyResult {
+  base: { ref: string; sha: string };
+  /** True when there's nothing to compare: no changes since the base commit. */
+  unchanged: boolean;
+  pages: PageChange[];
+  totalBefore: number;
+  totalAfter: number;
+  fixed: FindingChange[];
+  added: FindingChange[];
+  tests: CheckResult;
+  types: CheckResult;
+  smaller: boolean;
+  /** Pages that grew by more than measurement noise. */
+  grew: string[];
+  ok: boolean;
+  verdict: string;
+}
+
+/** Changes below this are compression noise, not a real difference. */
+export function noise(bytes: number): number {
+  return Math.max(200, bytes * 0.005);
+}
+
+export async function verify(dir: string, options: VerifyOptions = {}): Promise<VerifyResult> {
+  const status = options.onStatus ?? (() => {});
+  const project = detectProject(dir);
+  const git = gitInfo(project.root);
+  if (!git) {
+    throw new Error('verify compares your changes with your last commit, so it needs a git repository. Run git init and commit first.');
+  }
+  const ref = options.base ?? 'HEAD';
+  const sha = resolveRef(project.root, ref);
+  if (!sha) throw new Error(`Couldn't find the commit "${ref}".`);
+
+  const skipped = (note: string): CheckResult => ({ status: 'skipped', note });
+  if (!options.base && git.clean) {
+    return {
+      base: { ref, sha },
+      unchanged: true,
+      pages: [],
+      totalBefore: 0,
+      totalAfter: 0,
+      fixed: [],
+      added: [],
+      tests: skipped('Nothing changed.'),
+      types: skipped('Nothing changed.'),
+      smaller: false,
+      grew: [],
+      ok: true,
+      verdict: 'Nothing has changed since your last commit, so there\'s nothing to verify yet.',
+    };
+  }
+
+  const baseMap = await baselineMap(project.root, git.top, git.sub, sha, status);
+  status('Building your changes');
+  const { map: currentMap } = await buildModuleMap(project.root);
+
+  const opts = { packageManager: project.packageManager, directDeps: directDepsOf(project.root) };
+  const before = analyze(baseMap, opts);
+  const after = analyze(currentMap, opts);
+
+  let tests = skipped('Skipped with --no-tests.');
+  if (options.tests !== false) {
+    status('Running tests');
+    tests = runTests(project);
+  }
+  let types = skipped('Skipped with --no-types.');
+  if (options.types !== false) {
+    status('Running the type check');
+    types = runTypes(project);
+  }
+
+  return compare({ ref, sha }, before, after, tests, types);
+}
+
+/** The "before" build: a cached map of the commit, or a fresh build in a temporary worktree. */
+async function baselineMap(
+  root: string,
+  top: string,
+  sub: string,
+  sha: string,
+  status: (m: string) => void,
+): Promise<ModuleMap> {
+  const cached = baselinePath(root, sha);
+  if (existsSync(cached)) return JSON.parse(readFileSync(cached, 'utf8'));
+
+  status(`Building ${sha.slice(0, 7)} for comparison`);
+  const scratch = join(tmpdir(), `bloatless-${createHash('sha256').update(root).digest('hex').slice(0, 12)}`);
+  const tree = join(scratch, sha.slice(0, 12));
+  mkdirSync(scratch, { recursive: true });
+  addWorktree(top, tree, sha);
+  try {
+    // Reuse the installed dependencies rather than installing them again.
+    const projectDir = sub ? join(tree, sub) : tree;
+    linkIfMissing(join(root, 'node_modules'), join(projectDir, 'node_modules'));
+    if (sub) linkIfMissing(join(top, 'node_modules'), join(tree, 'node_modules'));
+
+    let map: ModuleMap;
+    try {
+      ({ map } = await buildModuleMap(projectDir, { noCache: true, outDir: join(scratch, `out-${sha.slice(0, 12)}`) }));
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `Couldn't build ${sha.slice(0, 7)} to compare against: ${why}\n` +
+          'If you added or removed packages, the installed dependencies may not match that commit. ' +
+          'Running bloatless on a clean checkout before you make changes saves a "before" build to compare against.',
+      );
+    }
+    mkdirSync(join(root, 'node_modules', '.cache', 'bloatless'), { recursive: true });
+    writeFileSync(cached, JSON.stringify(map));
+    return map;
+  } finally {
+    removeWorktree(top, tree);
+    rmSync(join(scratch, `out-${sha.slice(0, 12)}`), { recursive: true, force: true });
+  }
+}
+
+function linkIfMissing(target: string, path: string) {
+  if (existsSync(target) && !existsSync(path)) symlinkSync(target, path, 'dir');
+}
+
+/** Compare two reports. Kept separate from the builds so it can be unit tested. */
+export function compare(
+  base: { ref: string; sha: string },
+  before: Report,
+  after: Report,
+  tests: CheckResult,
+  types: CheckResult,
+): VerifyResult {
+  const names = [...new Set([...before.pages.map((p) => p.name), ...after.pages.map((p) => p.name)])].sort();
+  const pages: PageChange[] = names.map((name) => {
+    const b = before.pages.find((p) => p.name === name)?.compressedBytes;
+    const a = after.pages.find((p) => p.name === name)?.compressedBytes;
+    return { name, before: b, after: a, delta: (a ?? 0) - (b ?? 0) };
+  });
+  const totalBefore = before.pages.reduce((s, p) => s + p.compressedBytes, 0);
+  const totalAfter = after.pages.reduce((s, p) => s + p.compressedBytes, 0);
+
+  const keys = (r: Report) => new Map(r.findings.map((f) => [f.key, f]));
+  const b = keys(before);
+  const a = keys(after);
+  const summary = (f: Finding): FindingChange => ({ title: f.title, savings: f.savings });
+  const fixed = [...b.values()].filter((f) => !a.has(f.key)).map(summary);
+  const added = [...a.values()].filter((f) => !b.has(f.key)).map(summary);
+
+  const grew = pages.filter((p) => p.before !== undefined && p.delta > noise(p.before)).map((p) => p.name);
+  const smaller = totalBefore - totalAfter > noise(totalBefore);
+
+  const problems: string[] = [];
+  if (grew.length) problems.push(`${grew.join(', ')} got bigger`);
+  if (tests.status === 'failed') problems.push('the tests failed');
+  if (types.status === 'failed') problems.push('the type check failed');
+  const ok = problems.length === 0;
+
+  let verdict: string;
+  if (ok) {
+    verdict = smaller ? 'Smaller, and nothing broke.' : 'No change in first-load size, and nothing broke.';
+  } else {
+    const list = problems.length > 1 ? `${problems.slice(0, -1).join(', ')} and ${problems.at(-1)}` : problems[0]!;
+    verdict = `${smaller ? 'Smaller, but ' : ''}${list}.`;
+    verdict = verdict.charAt(0).toUpperCase() + verdict.slice(1);
+  }
+
+  return { base, unchanged: false, pages, totalBefore, totalAfter, fixed, added, tests, types, smaller, grew, ok, verdict };
+}

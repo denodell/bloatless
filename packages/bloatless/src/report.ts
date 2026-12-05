@@ -1,5 +1,7 @@
 import { kb } from './format.ts';
+import type { CheckResult } from './checks-run.ts';
 import type { Report } from './types.ts';
+import type { VerifyResult } from './verify.ts';
 
 export interface TerminalOptions {
   all?: boolean;
@@ -90,4 +92,70 @@ export function wrap(text: string, width: number): string[] {
 
 function truncate(s: string, n: number): string {
   return s.length <= n ? s : s.slice(0, n - 1) + '…';
+}
+
+export function formatVerify(result: VerifyResult, options: { color?: boolean } = {}): string {
+  const color = options.color ?? false;
+  const bold = (s: string) => (color ? `\x1b[1m${s}\x1b[22m` : s);
+  const dim = (s: string) => (color ? `\x1b[2m${s}\x1b[22m` : s);
+  const good = (s: string) => (color ? `\x1b[32m${s}\x1b[39m` : s);
+  const bad = (s: string) => (color ? `\x1b[31m${s}\x1b[39m` : s);
+
+  const out: string[] = [];
+  out.push(bold('Bloatless verify') + dim(` · against ${result.base.ref} (${result.base.sha.slice(0, 7)})`), '');
+  if (result.unchanged) {
+    out.push(result.verdict);
+    return out.join('\n');
+  }
+
+  out.push(bold('First-load JavaScript') + dim(' (brotli)'));
+  const nameWidth = Math.min(40, Math.max(4, ...result.pages.map((p) => p.name.length)));
+  for (const p of result.pages) {
+    const before = p.before === undefined ? 'new' : kb(p.before);
+    const after = p.after === undefined ? 'gone' : kb(p.after);
+    const delta = p.before === undefined || p.after === undefined ? '' : signed(p.delta);
+    const shown = p.delta < 0 ? good(delta) : p.delta > 0 ? bad(delta) : dim('same');
+    out.push(`  ${p.name.padEnd(nameWidth)}  ${before.padStart(7)} -> ${after.padEnd(7)} ${delta ? shown : ''}`.trimEnd());
+  }
+  out.push('');
+
+  if (result.fixed.length) {
+    out.push(bold('Fixed'));
+    for (const f of result.fixed) out.push(good(`  ${f.title}`));
+    out.push('');
+  }
+  if (result.added.length) {
+    out.push(bold('New'));
+    for (const f of result.added) out.push(bad(`  ${f.title}`));
+    out.push('');
+  }
+
+  out.push(`Tests   ${describeCheck(result.tests, good, bad, dim)}`);
+  out.push(`Types   ${describeCheck(result.types, good, bad, dim)}`);
+  for (const [label, check] of [['Tests', result.tests], ['Types', result.types]] as const) {
+    if (check.status === 'failed' && check.note) {
+      out.push('', dim(`${label} output (last lines):`));
+      for (const l of check.note.split('\n')) out.push(dim(`  ${l}`));
+    }
+  }
+  out.push('', bold(result.ok ? good(result.verdict) : bad(result.verdict)));
+  return out.join('\n');
+}
+
+function describeCheck(c: CheckResult, good: (s: string) => string, bad: (s: string) => string, dim: (s: string) => string): string {
+  if (c.status === 'skipped') return dim(`skipped. ${c.note ?? ''}`.trim());
+  const counts =
+    c.passed !== undefined
+      ? c.failed
+        ? `${c.failed} failed, ${c.passed} passed`
+        : `${c.passed} passed`
+      : c.status === 'passed'
+        ? 'passed'
+        : 'failed';
+  const text = `${counts}${c.command ? dim(` (${c.command})`) : ''}`;
+  return c.status === 'passed' ? good(text) : bad(text);
+}
+
+function signed(bytes: number): string {
+  return bytes < 0 ? `-${kb(-bytes)}` : `+${kb(bytes)}`;
 }

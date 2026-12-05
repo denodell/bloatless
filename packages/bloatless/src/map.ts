@@ -7,6 +7,7 @@ import { webpackAdapter } from './adapters/webpack.ts';
 import { detectProject, guessOutDir, runBuildScript, type Project } from './detect.ts';
 import type { ModuleMap } from './types.ts';
 import { VERSION } from './version.ts';
+import { gitInfo } from './git.ts';
 
 export interface MapOptions {
   /** Read an existing build output folder instead of building. Uses source maps. */
@@ -15,6 +16,8 @@ export interface MapOptions {
   noCache?: boolean;
   /** Called with short progress messages. */
   onStatus?: (message: string) => void;
+  /** Where the build goes. Defaults to a folder in node_modules/.cache/bloatless. */
+  outDir?: string;
 }
 
 export interface MapResult {
@@ -27,6 +30,11 @@ const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.nex
 
 export function cacheDir(root: string): string {
   return join(root, 'node_modules', '.cache', 'bloatless');
+}
+
+/** The cached module map of a commit, used as verify's "before" build. */
+export function baselinePath(root: string, sha: string): string {
+  return join(cacheDir(root), `base-${sha}.json`);
 }
 
 /**
@@ -70,7 +78,12 @@ export async function buildModuleMap(dir: string, options: MapOptions = {}): Pro
   const cached = key ? join(cache, `map-${key}.json`) : undefined;
 
   if (cached && !options.noCache && existsSync(cached)) {
-    return { project, map: JSON.parse(readFileSync(cached, 'utf8')), fromCache: true };
+    const map: ModuleMap = JSON.parse(readFileSync(cached, 'utf8'));
+    const git = gitInfo(project.root);
+    if (git?.clean && !existsSync(baselinePath(project.root, git.head))) {
+      writeFileSync(baselinePath(project.root, git.head), JSON.stringify(map));
+    }
+    return { project, map, fromCache: true };
   }
 
   let map: ModuleMap;
@@ -78,7 +91,7 @@ export async function buildModuleMap(dir: string, options: MapOptions = {}): Pro
     status('Reading source maps');
     map = sourcemapAdapter(project.root, resolve(project.root, options.dir));
   } else {
-    const outDir = join(cache, `build-${project.bundler}`);
+    const outDir = options.outDir ?? join(cache, `build-${project.bundler}`);
     mkdirSync(cache, { recursive: true });
     if (project.bundler === 'vite') {
       status('Building with Vite');
@@ -102,6 +115,9 @@ export async function buildModuleMap(dir: string, options: MapOptions = {}): Pro
   if (cached) {
     mkdirSync(cache, { recursive: true });
     writeFileSync(cached, JSON.stringify(map));
+    // A build of a clean checkout doubles as the "before" build for verify.
+    const git = gitInfo(project.root);
+    if (git?.clean) writeFileSync(baselinePath(project.root, git.head), JSON.stringify(map));
   }
   return { project, map, fromCache: false };
 }

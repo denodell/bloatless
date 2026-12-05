@@ -1,0 +1,46 @@
+{
+  "name": "bloatless-mcp",
+  "version": "0.2.0",
+  "description": "MCP server for Bloatless: lets your AI agent find what makes your JavaScript heavy, fix it, and verify the fix.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Den Odell",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/denodell/bloatless.git",
+    "directory": "packages/bloatless-mcp"
+  },
+  "keywords": [
+    "mcp",
+    "bundle-size",
+    "performance",
+    "ai-agent"
+  ],
+  "bin": {
+    "bloatless-mcp": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && chmod +x dist/cli.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test --experimental-strip-types \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "bloatless": "0.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.0"
+  }
+}
