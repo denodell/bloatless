@@ -1,0 +1,50 @@
+{
+  "name": "bloatless",
+  "version": "0.1.0",
+  "description": "Find what makes your JavaScript heavy, in plain words, sorted by how much you'd save. Works with any bundler.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Den Odell",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/denodell/bloatless.git",
+    "directory": "packages/bloatless"
+  },
+  "keywords": [
+    "bundle",
+    "bundle-size",
+    "performance",
+    "vite",
+    "webpack",
+    "rollup",
+    "javascript"
+  ],
+  "bin": {
+    "bloatless": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test --experimental-strip-types \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "module-replacements": "^3.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.0"
+  }
+}

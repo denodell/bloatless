@@ -1,0 +1,40 @@
+export interface Args {
+  command: 'analyze' | 'why';
+  target?: string;
+  folder: string;
+  all: boolean;
+  json: boolean;
+  dir?: string;
+  noCache: boolean;
+}
+
+export function parseArgs(argv: string[]): Args | 'help' | 'version' {
+  const args: Args = { command: 'analyze', folder: '.', all: false, json: false, noCache: false };
+  const positional: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === '-h' || a === '--help') return 'help';
+    if (a === '-v' || a === '--version') return 'version';
+    if (a === '--all') args.all = true;
+    else if (a === '--json') args.json = true;
+    else if (a === '--no-cache') args.noCache = true;
+    else if (a === '--dir') {
+      const v = argv[++i];
+      if (!v) throw new UsageError('--dir needs a folder, for example: bloatless --dir dist');
+      args.dir = v;
+    } else if (a.startsWith('--dir=')) args.dir = a.slice('--dir='.length);
+    else if (a.startsWith('-')) throw new UsageError(`Unknown option ${a}. Run bloatless --help to see the options.`);
+    else positional.push(a);
+  }
+  if (positional[0] === 'why') {
+    args.command = 'why';
+    args.target = positional[1];
+    if (!args.target) throw new UsageError('Tell me what to look for, for example: bloatless why chart.js');
+    args.folder = positional[2] ?? '.';
+  } else if (positional[0]) {
+    args.folder = positional[0];
+  }
+  return args;
+}
+
+export class UsageError extends Error {}
