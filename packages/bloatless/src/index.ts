@@ -19,3 +19,7 @@ export { formatPlan } from './fix/format.ts';
 export { lodashToEs } from './fix/lodash.ts';
 export { unifiedDiff } from './fix/diff.ts';
 export { detectProject } from './detect.ts';
+export { runCi, formatMarkdown, reasonFrom } from './ci.ts';
+export type { CiOptions, CiResult } from './ci.ts';
+export { loadConfig, parseSize } from './config.ts';
+export type { Config } from './config.ts';

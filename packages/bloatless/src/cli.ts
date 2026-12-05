@@ -4,6 +4,8 @@ import { analyze, directDepsOf } from './analyze.ts';
 import { buildModuleMap } from './map.ts';
 import { formatTerminal, formatVerify } from './report.ts';
 import { verify } from './verify.ts';
+import { loadConfig } from './config.ts';
+import { runCi } from './ci.ts';
 import { VERSION } from './version.ts';
 import { formatWhy, why } from './why.ts';
 import { parseArgs, UsageError } from './args.ts';
@@ -30,6 +32,7 @@ Usage
   bloatless explain <n> [folder] Show the import chains, files to change and steps for finding n
   bloatless fix <n> [folder]    Fix finding n where a safe automatic fix exists, then verify it
   bloatless verify [folder]     Check your changes against your last commit: size, tests and types
+  bloatless ci [folder]         Compare a pull request with its base, for the GitHub Action
 
 Options
   --all          Show every finding, not just the top 3
@@ -42,6 +45,7 @@ Options
   --yes, -y      Apply a fix without asking
   --dry-run      Show what a fix would change, without changing anything
   --no-verify    Apply a fix without verifying it (not recommended)
+  --comment      In ci, post or update a comment on the pull request
   -h, --help     Show this help
   -v, --version  Show the version
 `;
@@ -61,6 +65,13 @@ async function main(argv: string[]): Promise<number> {
   const status = (msg: string) => {
     if (tty) process.stderr.write(`\x1b[2m${msg}…\x1b[22m\n`);
   };
+
+  if (parsed.command === 'ci') {
+    const result = await runCi(parsed.folder, { comment: parsed.comment, base: parsed.base, onStatus: (m) => process.stderr.write(m + '\n') });
+    process.stdout.write((parsed.json ? JSON.stringify(result, null, 2) : result.markdown) + '\n');
+    if (result.commentUrl) process.stderr.write(`Comment: ${result.commentUrl}\n`);
+    return result.exitCode;
+  }
 
   if (parsed.command === 'verify') {
     const result = await verify(parsed.folder, { base: parsed.base, tests: parsed.tests, types: parsed.types, onStatus: status });
@@ -124,7 +135,8 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
   } else {
     const color = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
-    process.stdout.write(formatTerminal(report, { all: parsed.all, width: process.stdout.columns, color }) + '\n');
+    const { budgets } = loadConfig(project.root);
+    process.stdout.write(formatTerminal(report, { all: parsed.all, width: process.stdout.columns, color, budgets }) + '\n');
   }
   return 0;
 }

@@ -1,0 +1,35 @@
+name: Bloatless
+description: Comment first-load JavaScript changes on pull requests, and enforce size budgets.
+author: Den Odell
+branding:
+  icon: package
+  color: green
+
+inputs:
+  working-directory:
+    description: Folder with the app's package.json.
+    default: .
+  comment:
+    description: Post or update a comment on the pull request.
+    default: 'true'
+  version:
+    description: The bloatless version to run.
+    default: 0.4.0
+  github-token:
+    description: Token used to post the comment. Needs pull-requests write permission.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Compare first-load JavaScript
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        BLOATLESS_VERSION: ${{ inputs.version }}
+        BLOATLESS_COMMENT: ${{ inputs.comment }}
+      run: |
+        args=(ci)
+        if [ "$BLOATLESS_COMMENT" = "true" ]; then args+=(--comment); fi
+        npx --yes "bloatless@${BLOATLESS_VERSION}" "${args[@]}"

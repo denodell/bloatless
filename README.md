@@ -111,6 +111,58 @@ Smaller, and nothing broke.
 
 It builds your last commit in a temporary git worktree, so your own files aren't touched, and it runs your `test` script and the type check. The exit code is 1 when a page got bigger or a check failed, so it works in scripts and CI. Running `bloatless` on a clean checkout saves the "before" build, which makes `verify` faster later.
 
+## Comment on every pull request
+
+The GitHub Action builds the pull request and its base branch, then posts one comment showing how first-load JavaScript changed on each page. It updates the same comment on later pushes instead of adding new ones.
+
+```yaml
+name: Bloatless
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  bloatless:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: denodell/bloatless/action@v0
+```
+
+The comment lists only the pages that changed, and any finding the pull request adds or fixes, so it stays short on big apps:
+
+> | Page | Before | After | Change | Budget |
+> | --- | ---: | ---: | ---: | ---: |
+> | `/` | 90 KB | 128 KB | +38 KB | **over 100 KB** |
+>
+> **New in this pull request**
+> - date-fns adds 38 KB to the first load
+
+If your app isn't in the repository's top folder, the action takes a `working-directory` input.
+
+## Set a budget
+
+A budget is the most first-load JavaScript a page can have. You set budgets in `package.json`, with `"*"` for every page that doesn't have its own:
+
+```json
+{
+  "bloatless": {
+    "budgets": {
+      "/": "150 KB",
+      "*": "200 KB"
+    }
+  }
+}
+```
+
+Sizes are brotli compressed, the way a server sends them. Once budgets are set, `bloatless` shows each page against its budget, and `verify` fails when a change takes a page over its budget, or makes a page that's already over even bigger. A page that was over budget before your change doesn't fail `verify` unless the change makes it bigger.
+
+In the GitHub Action, a pull request that goes over budget fails the check. When the extra size is worth it, a line in the pull request description that starts with `Bloatless:` and gives the reason lets it through, and the comment quotes the reason for reviewers.
+
 ## Use it from your AI agent
 
 The [bloatless-mcp](https://www.npmjs.com/package/bloatless-mcp) package is an MCP server that gives your agent the same tools: `analyze`, `why`, `explain`, `fix` and `verify`. The agent makes the changes that need judgment, and `verify` tells it whether each one worked.
@@ -145,6 +197,7 @@ bloatless why <name> [folder] Show which imports pull a package or file into the
 bloatless explain <n>         Show the import chains, files to change, and steps for finding n
 bloatless fix <n>             Fix finding n where a safe automatic fix exists, then verify it
 bloatless verify [folder]     Check your changes against your last commit: size, tests, and types
+bloatless ci [folder]         Compare a pull request with its base, as the GitHub Action does
 
 --all          Show every finding, not just the top 3
 --json         Print machine-readable output
@@ -155,6 +208,7 @@ bloatless verify [folder]     Check your changes against your last commit: size,
 --no-types     Skip the type check in verify
 --yes, -y      Apply a fix without asking
 --dry-run      Show what a fix would change, without changing anything
+--comment      In ci, post or update a comment on the pull request
 ```
 
 A second run with no changes comes from a cache in `node_modules/.cache/bloatless`, so it's close to instant.

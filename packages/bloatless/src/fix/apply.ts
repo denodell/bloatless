@@ -92,6 +92,7 @@ export async function applyFix(
   }
   undo();
   const problems: string[] = [];
+  if (result.overBudget.length) problems.push(`${result.overBudget.map((o) => o.name).join(', ')} went over budget`);
   if (result.grew.length) problems.push(`${result.grew.join(', ')} got bigger`);
   if (result.tests.status === 'failed') problems.push('the tests failed');
   if (result.types.status === 'failed') problems.push('the type check failed');

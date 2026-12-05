@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { analyze, directDepsOf } from './analyze.ts';
 import { runTests, runTypes, type CheckResult } from './checks-run.ts';
+import { budgetFor, loadConfig, type Config } from './config.ts';
 import { detectProject } from './detect.ts';
 import { addWorktree, gitInfo, removeWorktree, resolveRef } from './git.ts';
 import { baselinePath, buildModuleMap } from './map.ts';
@@ -21,6 +22,8 @@ export interface VerifyOptions {
 
 export interface PageChange {
   name: string;
+  /** The page's budget, when one is set. */
+  budget?: number;
   /** Compressed first-load bytes before the change, if the page existed. */
   before?: number;
   after?: number;
@@ -46,6 +49,8 @@ export interface VerifyResult {
   smaller: boolean;
   /** Pages that grew by more than measurement noise. */
   grew: string[];
+  /** Pages this change took over budget, or that grew while already over. */
+  overBudget: { name: string; size: number; budget: number; wasOver: boolean }[];
   ok: boolean;
   verdict: string;
 }
@@ -80,6 +85,7 @@ export async function verify(dir: string, options: VerifyOptions = {}): Promise<
       types: skipped('Nothing changed.'),
       smaller: false,
       grew: [],
+      overBudget: [],
       ok: true,
       verdict: 'Nothing has changed since your last commit, so there\'s nothing to verify yet.',
     };
@@ -104,7 +110,7 @@ export async function verify(dir: string, options: VerifyOptions = {}): Promise<
     types = runTypes(project);
   }
 
-  return compare({ ref, sha }, before, after, tests, types);
+  return compare({ ref, sha }, before, after, tests, types, loadConfig(project.root));
 }
 
 /** The "before" build: a cached map of the commit, or a fresh build in a temporary worktree. */
@@ -160,12 +166,14 @@ export function compare(
   after: Report,
   tests: CheckResult,
   types: CheckResult,
+  config: Config = { budgets: {} },
 ): VerifyResult {
   const names = [...new Set([...before.pages.map((p) => p.name), ...after.pages.map((p) => p.name)])].sort();
   const pages: PageChange[] = names.map((name) => {
     const b = before.pages.find((p) => p.name === name)?.compressedBytes;
     const a = after.pages.find((p) => p.name === name)?.compressedBytes;
-    return { name, before: b, after: a, delta: (a ?? 0) - (b ?? 0) };
+    const budget = budgetFor(config, name);
+    return { name, ...(budget !== undefined ? { budget } : {}), before: b, after: a, delta: (a ?? 0) - (b ?? 0) };
   });
   const totalBefore = before.pages.reduce((s, p) => s + p.compressedBytes, 0);
   const totalAfter = after.pages.reduce((s, p) => s + p.compressedBytes, 0);
@@ -179,9 +187,16 @@ export function compare(
 
   const grew = pages.filter((p) => p.before !== undefined && p.delta > noise(p.before)).map((p) => p.name);
   const smaller = totalBefore - totalAfter > noise(totalBefore);
+  const overBudget = pages
+    .filter((p) => p.budget !== undefined && p.after !== undefined && p.after > p.budget)
+    .filter((p) => p.before === undefined || p.before <= p.budget! || p.delta > noise(p.before))
+    .map((p) => ({ name: p.name, size: p.after!, budget: p.budget!, wasOver: p.before !== undefined && p.before > p.budget! }));
 
   const problems: string[] = [];
-  if (grew.length) problems.push(`${grew.join(', ')} got bigger`);
+  const overNames = new Set(overBudget.map((o) => o.name));
+  const grewOnly = grew.filter((g) => !overNames.has(g));
+  if (overBudget.length) problems.push(`${overBudget.map((o) => o.name).join(', ')} went over budget`);
+  if (grewOnly.length) problems.push(`${grewOnly.join(', ')} got bigger`);
   if (tests.status === 'failed') problems.push('the tests failed');
   if (types.status === 'failed') problems.push('the type check failed');
   const ok = problems.length === 0;
@@ -195,5 +210,5 @@ export function compare(
     verdict = verdict.charAt(0).toUpperCase() + verdict.slice(1);
   }
 
-  return { base, unchanged: false, pages, totalBefore, totalAfter, fixed, added, tests, types, smaller, grew, ok, verdict };
+  return { base, unchanged: false, pages, totalBefore, totalAfter, fixed, added, tests, types, smaller, grew, overBudget, ok, verdict };
 }

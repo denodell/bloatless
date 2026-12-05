@@ -9,6 +9,8 @@ export interface TerminalOptions {
   top?: number;
   width?: number;
   color?: boolean;
+  /** Budgets to show next to each page. */
+  budgets?: Record<string, number>;
 }
 
 const BUNDLER_NAMES: Record<string, string> = { vite: 'Vite', webpack: 'webpack', 'source maps': 'source maps' };
@@ -29,8 +31,15 @@ export function formatTerminal(report: Report, options: TerminalOptions = {}): s
   out.push(bold('First-load JavaScript') + dim(' (brotli)'));
   const shownPages = [...report.pages].sort((a, b) => b.compressedBytes - a.compressedBytes).slice(0, 8);
   const nameWidth = Math.min(40, Math.max(...shownPages.map((p) => p.name.length), 4));
+  const budgets = options.budgets ?? {};
   for (const p of shownPages) {
-    out.push(`  ${truncate(p.name, nameWidth).padEnd(nameWidth)}  ${kb(p.compressedBytes).padStart(7)}`);
+    const budget = budgets[p.name] ?? budgets['*'];
+    let note = '';
+    if (budget !== undefined) {
+      note = p.compressedBytes > budget ? `  over its ${kb(budget)} budget` : dim(`  budget ${kb(budget)}`);
+      if (p.compressedBytes > budget && color) note = `\x1b[31m${note}\x1b[39m`;
+    }
+    out.push(`  ${truncate(p.name, nameWidth).padEnd(nameWidth)}  ${kb(p.compressedBytes).padStart(7)}${note}`);
   }
   if (report.pages.length > shownPages.length) out.push(dim(`  + ${report.pages.length - shownPages.length} more pages`));
   out.push('');
@@ -115,7 +124,16 @@ export function formatVerify(result: VerifyResult, options: { color?: boolean } 
     const after = p.after === undefined ? 'gone' : kb(p.after);
     const delta = p.before === undefined || p.after === undefined ? '' : signed(p.delta);
     const shown = p.delta < 0 ? good(delta) : p.delta > 0 ? bad(delta) : dim('same');
-    out.push(`  ${p.name.padEnd(nameWidth)}  ${before.padStart(7)} -> ${after.padEnd(7)} ${delta ? shown : ''}`.trimEnd());
+    const over = result.overBudget.find((o) => o.name === p.name);
+    const budget =
+      p.budget === undefined
+        ? ''
+        : over
+          ? bad(`  over its ${kb(p.budget)} budget`)
+          : p.after !== undefined && p.after > p.budget
+            ? dim(`  over its ${kb(p.budget)} budget, but no bigger than before`)
+            : dim(`  budget ${kb(p.budget)}`);
+    out.push(`  ${p.name.padEnd(nameWidth)}  ${before.padStart(7)} -> ${after.padEnd(7)} ${delta ? shown : ''}${budget}`.trimEnd());
   }
   out.push('');
 

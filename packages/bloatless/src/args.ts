@@ -1,5 +1,5 @@
 export interface Args {
-  command: 'analyze' | 'why' | 'verify' | 'fix' | 'explain';
+  command: 'analyze' | 'why' | 'verify' | 'fix' | 'explain' | 'ci';
   target?: string;
   folder: string;
   all: boolean;
@@ -12,6 +12,7 @@ export interface Args {
   yes?: boolean;
   dryRun?: boolean;
   verify?: boolean;
+  comment?: boolean;
 }
 
 export function parseArgs(argv: string[]): Args | 'help' | 'version' {
@@ -27,6 +28,7 @@ export function parseArgs(argv: string[]): Args | 'help' | 'version' {
     else if (a === '--no-tests') args.tests = false;
     else if (a === '--yes' || a === '-y') args.yes = true;
     else if (a === '--dry-run') args.dryRun = true;
+    else if (a === '--comment') args.comment = true;
     else if (a === '--no-verify') args.verify = false;
     else if (a === '--no-types') args.types = false;
     else if (a === '--base') {
@@ -52,6 +54,9 @@ export function parseArgs(argv: string[]): Args | 'help' | 'version' {
     args.target = positional[1];
     if (!args.target) throw new UsageError(`Tell me which finding, for example: bloatless ${positional[0]} 1`);
     args.folder = positional[2] ?? '.';
+  } else if (positional[0] === 'ci') {
+    args.command = 'ci';
+    args.folder = positional[1] ?? '.';
   } else if (positional[0] === 'verify') {
     args.command = 'verify';
     args.folder = positional[1] ?? '.';
