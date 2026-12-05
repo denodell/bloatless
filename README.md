@@ -49,6 +49,31 @@ In this example, a barrel file in `src/utils` is the reason a chart library load
 
 For the full picture on one finding, `bloatless explain 1` shows the import chains, the files to change, and the steps to fix it.
 
+### Time an interaction
+
+A smaller bundle isn't always a faster page. When you load something lazily, the person who clicks the button that needs it has to wait for it to download. You can list the interactions people use most in `package.json`, and `verify` times each one on both builds over a throttled Fast 3G connection:
+
+```json
+{
+  "bloatless": {
+    "browser": {
+      "interactions": [
+        { "page": "/", "name": "Open the editor", "steps": [{ "click": "#edit" }], "waitFor": ".editor" }
+      ]
+    }
+  }
+}
+```
+
+```
+Chrome  1 page loaded with no new errors
+        "Open the editor" 814 ms (was 35 ms, on Fast 3G)
+
+Smaller, but "Open the editor" now takes 814 ms on a slow connection, up from 35 ms.
+```
+
+A step is `{ "click": selector }`, `{ "hover": selector }`, `{ "type": [selector, text] }`, `{ "press": key }` or `{ "wait": ms }`, and `waitFor` is a selector that appears when the interaction is done. An interaction fails `verify` when it gets noticeably slower. If the trade is worth it to you, `maxMs` sets the slowest it may take, and it only fails above that. With [Jankless](https://github.com/denodell/jankless) installed, `verify` also compares how smooth each interaction is. `--no-browser` skips the browser check.
+
 ## Fix a finding
 
 Some findings have a safe automatic fix. `fix` shows you the change before it makes it:
@@ -109,7 +134,7 @@ Types   passed (tsc --noEmit)
 Smaller, and nothing broke.
 ```
 
-It builds your last commit in a temporary git worktree, so your own files aren't touched, and it runs your `test` script and the type check. The exit code is 1 when a page got bigger or a check failed, so it works in scripts and CI. Running `bloatless` on a clean checkout saves the "before" build, which makes `verify` faster later.
+It builds your last commit in a temporary git worktree, so your own files aren't touched, and it runs your `test` script and the type check. With `puppeteer-core` installed as a dev dependency, it also loads each page of both builds in your installed Chrome and reports new errors and failed requests, such as a lazy chunk that 404s. The exit code is 1 when a page got bigger or a check failed, so it works in scripts and CI. Running `bloatless` on a clean checkout saves the "before" build, which makes `verify` faster later.
 
 ## Comment on every pull request
 
@@ -186,6 +211,11 @@ The repo also has an [agent skill](https://github.com/denodell/bloatless/blob/ma
 | Has a lighter replacement | A dependency has smaller or built-in alternatives, from the [e18e](https://e18e.dev) community's replacement lists. |
 | Can't be trimmed | A package is only published as CommonJS, so the whole thing ships even if you use one function. |
 | Copies ship | The same package is bundled more than once, usually as two versions. |
+| Polyfills for old browsers | Code that adds features current browsers already have, such as core-js. |
+| Languages ship on first load | Every language's data, such as moment's locales, downloads for every visitor. |
+| Development build or tool | A development build, such as `react-dom.development.js`, or a devtools package ships to production. |
+| Keeps code you don't use | The bundler kept files whose exports nothing uses, because it couldn't tell whether they have side effects. This one needs a Vite build. |
+| Inlined into JavaScript | Images or fonts are inlined as text, which is bigger than the file and has to download before the page can run. |
 
 Each saving is an estimate of the compressed bytes that would leave the first load. Bloatless works it out from the import graph and the minified size of each module, and it counts everything that would go with the change, including a package's own dependencies.
 
@@ -206,6 +236,8 @@ bloatless ci [folder]         Compare a pull request with its base, as the GitHu
 --base <ref>   The commit verify compares against, HEAD by default
 --no-tests     Skip the tests in verify
 --no-types     Skip the type check in verify
+--no-browser   Skip the Chrome check in verify
+--metafile <p> For esbuild: run the build script, then read esbuild's metafile
 --yes, -y      Apply a fix without asking
 --dry-run      Show what a fix would change, without changing anything
 --comment      In ci, post or update a comment on the pull request
@@ -216,7 +248,8 @@ A second run with no changes comes from a cache in `node_modules/.cache/bloatles
 ## Bundler support
 
 - **Vite** and Rollup-based setups, through Vite's own build with a hidden reporting plugin.
-- **webpack 5**, through your `webpack.config.js`, `.mjs`, or `.cjs`. TypeScript configs aren't supported yet.
+- **webpack 5** and **Rspack**, through your `webpack.config.js` or `rspack.config.js`, also as `.mjs` or `.cjs`. TypeScript configs aren't supported yet.
+- **esbuild**, through its metafile. Have your build script write the metafile, then tell Bloatless where it is with `"metafile": "dist/meta.json"` in the `bloatless` settings, or `--metafile`. Bloatless runs your `build` script and reads it.
 - **Anything else** that writes source maps. Bloatless runs your `build` script and reads the maps. You can also point it at a build you already have with `--dir dist`. Source maps say what's in each file but not who imports what, so `why` and the two lazy-loading checks aren't available this way.
 
 Next.js support is planned.

@@ -9,6 +9,8 @@ interface CapturedChunk {
   facade: string | null;
   imports: string[];
   modules: Record<string, number>;
+  /** Modules whose exports were all dropped but whose code was kept. */
+  kept?: string[];
 }
 
 interface CapturedModule {
@@ -46,8 +48,12 @@ export function reporterPlugin(sink: { captured?: Captured }) {
       for (const out of Object.values(bundle)) {
         if (out.type !== 'chunk') continue;
         const mods: Record<string, number> = {};
+        const kept: string[] = [];
         for (const [id, m] of Object.entries<any>(out.modules ?? {})) {
           mods[id] = m.renderedLength ?? 0;
+          if (m.renderedLength > 0 && Array.isArray(m.renderedExports) && m.renderedExports.length === 0 && m.removedExports?.length > 0) {
+            kept.push(id);
+          }
         }
         chunks.push({
           file: out.fileName,
@@ -56,6 +62,7 @@ export function reporterPlugin(sink: { captured?: Captured }) {
           facade: out.facadeModuleId ?? null,
           imports: out.imports ?? [],
           modules: mods,
+          kept,
         });
       }
       sink.captured = { chunks, modules };
@@ -155,5 +162,6 @@ export function toModuleMap(
     entries,
     hasImportGraph: true,
     notes: [],
+    keptWithoutExports: [...new Set(captured.chunks.flatMap((c) => (c.kept ?? []).map((id) => normalizeId(id, root))))],
   };
 }

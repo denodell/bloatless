@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join, resolve } from 'node:path';
 import { sourcemapAdapter } from './adapters/sourcemap.ts';
 import { viteAdapter } from './adapters/vite.ts';
+import { esbuildAdapter } from './adapters/esbuild.ts';
+import { loadConfig } from './config.ts';
 import { webpackAdapter } from './adapters/webpack.ts';
 import { detectProject, guessOutDir, runBuildScript, type Project } from './detect.ts';
 import type { ModuleMap } from './types.ts';
@@ -18,6 +20,8 @@ export interface MapOptions {
   onStatus?: (message: string) => void;
   /** Where the build goes. Defaults to a folder in node_modules/.cache/bloatless. */
   outDir?: string;
+  /** An esbuild metafile to read after running the build script. Also settable in config. */
+  metafile?: string;
 }
 
 export interface MapResult {
@@ -27,6 +31,19 @@ export interface MapResult {
 }
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', 'coverage', '.cache', '.turbo', '.vite']);
+
+const BUILD_MARKER = '.bloatless-build';
+
+/** True when the build folder still holds the build the map describes. Later builds reuse the folder. */
+export function buildIsCurrent(map: ModuleMap): boolean {
+  if (!map.outDir || !existsSync(map.outDir)) return false;
+  if (!map.buildKey) return true;
+  try {
+    return readFileSync(join(map.outDir, BUILD_MARKER), 'utf8') === map.buildKey;
+  } catch {
+    return false;
+  }
+}
 
 export function cacheDir(root: string): string {
   return join(root, 'node_modules', '.cache', 'bloatless');
@@ -74,7 +91,7 @@ export async function buildModuleMap(dir: string, options: MapOptions = {}): Pro
   const project = detectProject(dir);
   const status = options.onStatus ?? (() => {});
   const cache = cacheDir(project.root);
-  const key = options.dir ? undefined : fingerprint(project, '');
+  const key = options.dir ? undefined : fingerprint(project, options.metafile ?? '');
   const cached = key ? join(cache, `map-${key}.json`) : undefined;
 
   if (cached && !options.noCache && existsSync(cached)) {
@@ -86,19 +103,27 @@ export async function buildModuleMap(dir: string, options: MapOptions = {}): Pro
     return { project, map, fromCache: true };
   }
 
+  const metafile = options.metafile ?? loadConfig(project.root).metafile;
   let map: ModuleMap;
-  if (options.dir) {
+  let ownOutDir: string | undefined;
+  if (metafile) {
+    status(`Running "${project.packageManager} run build"`);
+    runBuildScript(project);
+    map = esbuildAdapter(project.root, resolve(project.root, metafile));
+  } else if (options.dir) {
     status('Reading source maps');
     map = sourcemapAdapter(project.root, resolve(project.root, options.dir));
+    map.outDir = resolve(project.root, options.dir);
   } else {
     const outDir = options.outDir ?? join(cache, `build-${project.bundler}`);
     mkdirSync(cache, { recursive: true });
+    ownOutDir = outDir;
     if (project.bundler === 'vite') {
       status('Building with Vite');
       map = await viteAdapter(project.root, outDir);
-    } else if (project.bundler === 'webpack') {
-      status('Building with webpack');
-      map = await webpackAdapter(project.root, outDir);
+    } else if (project.bundler === 'webpack' || project.bundler === 'rspack') {
+      status(`Building with ${project.bundler === 'rspack' ? 'Rspack' : 'webpack'}`);
+      map = await webpackAdapter(project.root, outDir, project.bundler);
     } else if (project.bundler === 'next') {
       throw new Error(
         'Next.js support is coming in a later release. For now, try Vercel\'s /next-bundle-optimizer, or run: bloatless --dir .next/static',
@@ -109,9 +134,16 @@ export async function buildModuleMap(dir: string, options: MapOptions = {}): Pro
       const out = guessOutDir(project.root);
       if (!out) throw new Error('Built the app but couldn\'t find the output folder. Run: bloatless --dir <output folder>');
       map = sourcemapAdapter(project.root, out);
+      ownOutDir = undefined;
+      map.outDir = out;
     }
   }
 
+  if (ownOutDir) {
+    map.outDir = ownOutDir;
+    map.buildKey = key ?? `unkeyed-${Date.now()}`;
+    writeFileSync(join(ownOutDir, BUILD_MARKER), map.buildKey);
+  }
   if (cached) {
     mkdirSync(cache, { recursive: true });
     writeFileSync(cached, JSON.stringify(map));

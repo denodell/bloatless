@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defeatedLazyLoads, eagerPackages } from './checks/lazy.ts';
 import { duplicatePackages, packageFindings } from './checks/packages.ts';
+import { devBuilds, inlineAssets, locales, polyfills, sideEffects } from './checks/extra.ts';
 import { BuildGraph } from './graph.ts';
 import type { Finding, ModuleMap, Report } from './types.ts';
 import { VERSION } from './version.ts';
@@ -26,6 +27,7 @@ export function analyze(map: ModuleMap, options: AnalyzeOptions = {}): Report {
   const pages = map.entries.map((e) => graph.page(e));
 
   const perPage = pages.flatMap((p) => [...defeatedLazyLoads(p), ...eagerPackages(p)]);
+  const extras = merge(pages.flatMap((p) => [...polyfills(p), ...locales(p), ...devBuilds(p), ...sideEffects(p), ...inlineAssets(p)]));
   const ctx = {
     graph,
     pages,
@@ -33,7 +35,7 @@ export function analyze(map: ModuleMap, options: AnalyzeOptions = {}): Report {
     packageManager: options.packageManager ?? 'npm',
   };
   const findings = rank(
-    dedupe(merge(perPage), [...packageFindings(ctx), ...duplicatePackages(ctx)]),
+    [...dedupe(merge(perPage), [...packageFindings(ctx), ...duplicatePackages(ctx)]), ...extras],
   );
 
   for (const f of findings) delete f.modules;

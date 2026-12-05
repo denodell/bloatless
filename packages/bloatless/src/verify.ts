@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { analyze, directDepsOf } from './analyze.ts';
@@ -7,7 +7,8 @@ import { runTests, runTypes, type CheckResult } from './checks-run.ts';
 import { budgetFor, loadConfig, type Config } from './config.ts';
 import { detectProject } from './detect.ts';
 import { addWorktree, gitInfo, removeWorktree, resolveRef } from './git.ts';
-import { baselinePath, buildModuleMap } from './map.ts';
+import { baselinePath, buildIsCurrent, buildModuleMap, cacheDir } from './map.ts';
+import { checkInBrowser, type BrowserResult } from './browser.ts';
 import type { Finding, ModuleMap, Report } from './types.ts';
 
 export interface VerifyOptions {
@@ -17,6 +18,8 @@ export interface VerifyOptions {
   tests?: boolean;
   /** Run the type check. Defaults to true. */
   types?: boolean;
+  /** Load pages and time interactions in Chrome. Defaults to true; skipped when puppeteer-core isn't installed. */
+  browser?: boolean;
   onStatus?: (message: string) => void;
 }
 
@@ -46,6 +49,7 @@ export interface VerifyResult {
   added: FindingChange[];
   tests: CheckResult;
   types: CheckResult;
+  browser: BrowserResult;
   smaller: boolean;
   /** Pages that grew by more than measurement noise. */
   grew: string[];
@@ -83,6 +87,7 @@ export async function verify(dir: string, options: VerifyOptions = {}): Promise<
       added: [],
       tests: skipped('Nothing changed.'),
       types: skipped('Nothing changed.'),
+      browser: { status: 'skipped', note: 'Nothing changed.', pages: [], interactions: [] },
       smaller: false,
       grew: [],
       overBudget: [],
@@ -91,9 +96,11 @@ export async function verify(dir: string, options: VerifyOptions = {}): Promise<
     };
   }
 
-  const baseMap = await baselineMap(project.root, git.top, git.sub, sha, status);
+  const config = loadConfig(project.root);
+  const wantBrowser = options.browser !== false;
+  const baseMap = await baselineMap(project.root, git.top, git.sub, sha, status, wantBrowser);
   status('Building your changes');
-  const { map: currentMap } = await buildModuleMap(project.root);
+  let { map: currentMap } = await buildModuleMap(project.root);
 
   const opts = { packageManager: project.packageManager, directDeps: directDepsOf(project.root) };
   const before = analyze(baseMap, opts);
@@ -110,7 +117,24 @@ export async function verify(dir: string, options: VerifyOptions = {}): Promise<
     types = runTypes(project);
   }
 
-  return compare({ ref, sha }, before, after, tests, types, loadConfig(project.root));
+  let browser: BrowserResult = { status: 'skipped', note: 'Skipped with --no-browser.', pages: [], interactions: [] };
+  if (wantBrowser) {
+    // Later builds reuse the build folder, so rebuild if it no longer holds this build.
+    if (!buildIsCurrent(currentMap)) ({ map: currentMap } = await buildModuleMap(project.root, { noCache: true }));
+    const pages = currentMap.entries.map((e) => e.name).filter((n) => n.startsWith('/'));
+    if (!baseMap.outDir || !currentMap.outDir || pages.length === 0) {
+      browser = { status: 'skipped', note: 'No HTML pages in the build to load.', pages: [], interactions: [] };
+    } else {
+      browser = await checkInBrowser(project.root, baseMap.outDir, currentMap.outDir, {
+        pages,
+        interactions: config.interactions,
+        janklessDir: join(cacheDir(project.root), 'jankless'),
+        onStatus: status,
+      });
+    }
+  }
+
+  return compare({ ref, sha }, before, after, tests, types, config, browser);
 }
 
 /** The "before" build: a cached map of the commit, or a fresh build in a temporary worktree. */
@@ -120,13 +144,19 @@ async function baselineMap(
   sub: string,
   sha: string,
   status: (m: string) => void,
+  needOutput: boolean,
 ): Promise<ModuleMap> {
   const cached = baselinePath(root, sha);
-  if (existsSync(cached)) return JSON.parse(readFileSync(cached, 'utf8'));
+  if (existsSync(cached)) {
+    const map: ModuleMap = JSON.parse(readFileSync(cached, 'utf8'));
+    if (!needOutput || buildIsCurrent(map)) return map;
+  }
 
   status(`Building ${sha.slice(0, 7)} for comparison`);
   const scratch = join(tmpdir(), `bloatless-${createHash('sha256').update(root).digest('hex').slice(0, 12)}`);
   const tree = join(scratch, sha.slice(0, 12));
+  // The built files are kept, so the browser check can load them.
+  const outDir = join(cacheDir(root), `out-${sha.slice(0, 12)}`);
   mkdirSync(scratch, { recursive: true });
   addWorktree(top, tree, sha);
   try {
@@ -137,7 +167,7 @@ async function baselineMap(
 
     let map: ModuleMap;
     try {
-      ({ map } = await buildModuleMap(projectDir, { noCache: true, outDir: join(scratch, `out-${sha.slice(0, 12)}`) }));
+      ({ map } = await buildModuleMap(projectDir, { noCache: true, outDir }));
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       throw new Error(
@@ -146,13 +176,25 @@ async function baselineMap(
           'Running bloatless on a clean checkout before you make changes saves a "before" build to compare against.',
       );
     }
-    mkdirSync(join(root, 'node_modules', '.cache', 'bloatless'), { recursive: true });
+    mkdirSync(cacheDir(root), { recursive: true });
     writeFileSync(cached, JSON.stringify(map));
+    pruneOldBuilds(root, outDir);
     return map;
   } finally {
     removeWorktree(top, tree);
-    rmSync(join(scratch, `out-${sha.slice(0, 12)}`), { recursive: true, force: true });
   }
+}
+
+/** Keep the three most recent "before" builds. */
+function pruneOldBuilds(root: string, keep: string) {
+  const dir = cacheDir(root);
+  const old = readdirSync(dir)
+    .filter((n) => n.startsWith('out-'))
+    .map((n) => join(dir, n))
+    .filter((p) => p !== keep)
+    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
+    .slice(2);
+  for (const p of old) rmSync(p, { recursive: true, force: true });
 }
 
 function linkIfMissing(target: string, path: string) {
@@ -166,7 +208,8 @@ export function compare(
   after: Report,
   tests: CheckResult,
   types: CheckResult,
-  config: Config = { budgets: {} },
+  config: Pick<Config, 'budgets'> = { budgets: {} },
+  browser: BrowserResult = { status: 'skipped', note: 'Not run.', pages: [], interactions: [] },
 ): VerifyResult {
   const names = [...new Set([...before.pages.map((p) => p.name), ...after.pages.map((p) => p.name)])].sort();
   const pages: PageChange[] = names.map((name) => {
@@ -199,6 +242,12 @@ export function compare(
   if (grewOnly.length) problems.push(`${grewOnly.join(', ')} got bigger`);
   if (tests.status === 'failed') problems.push('the tests failed');
   if (types.status === 'failed') problems.push('the type check failed');
+  if (browser.pages.some((p) => p.newErrors.length)) problems.push('a page has new errors in Chrome');
+  for (const i of browser.interactions) {
+    if (i.error) problems.push(`"${i.name}" couldn't run`);
+    else if (i.slower) problems.push(`"${i.name}" now takes ${i.afterMs} ms on a slow connection, up from ${i.beforeMs} ms`);
+    else if (i.smoothness?.verdict === 'worse') problems.push(`"${i.name}" got jankier`);
+  }
   const ok = problems.length === 0;
 
   let verdict: string;
@@ -210,5 +259,5 @@ export function compare(
     verdict = verdict.charAt(0).toUpperCase() + verdict.slice(1);
   }
 
-  return { base, unchanged: false, pages, totalBefore, totalAfter, fixed, added, tests, types, smaller, grew, overBudget, ok, verdict };
+  return { base, unchanged: false, pages, totalBefore, totalAfter, fixed, added, tests, types, browser, smaller, grew, overBudget, ok, verdict };
 }

@@ -77,7 +77,11 @@ const git = (cwd: string, ...args: string[]) =>
 function fixtureCopy(): string {
   const dir = mkdtempSync(join(tmpdir(), 'bloatless-fix-'));
   for (const f of ['index.html', 'package.json', 'package-lock.json', 'src', 'node_modules']) {
-    cpSync(join(fixture, f), join(dir, f), { recursive: true, filter: (p) => !p.includes('node_modules/.cache') });
+    // Leave out packages the lockfile doesn't know about, such as a locally built Jankless: npm install removes them.
+    cpSync(join(fixture, f), join(dir, f), {
+      recursive: true,
+      filter: (p) => !p.includes('node_modules/.cache') && !/node_modules\/(chrome-)?jankless(\/|$)/.test(p),
+    });
   }
   writeFileSync(join(dir, '.gitignore'), 'node_modules\n');
   git(dir, 'init', '-q');

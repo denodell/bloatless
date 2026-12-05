@@ -38,10 +38,12 @@ Options
   --all          Show every finding, not just the top 3
   --json         Print machine-readable output
   --dir <path>   Read an existing build output folder (needs source maps)
+  --metafile <p> For esbuild: run the build script, then read esbuild's metafile
   --no-cache     Build again even if nothing changed
   --base <ref>   Commit to compare against in verify (default: HEAD)
   --no-tests     Don't run tests in verify
   --no-types     Don't run the type check in verify
+  --no-browser   Don't load pages in Chrome in verify
   --yes, -y      Apply a fix without asking
   --dry-run      Show what a fix would change, without changing anything
   --no-verify    Apply a fix without verifying it (not recommended)
@@ -74,14 +76,14 @@ async function main(argv: string[]): Promise<number> {
   }
 
   if (parsed.command === 'verify') {
-    const result = await verify(parsed.folder, { base: parsed.base, tests: parsed.tests, types: parsed.types, onStatus: status });
+    const result = await verify(parsed.folder, { base: parsed.base, tests: parsed.tests, types: parsed.types, browser: parsed.browser, onStatus: status });
     if (parsed.json) process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     else process.stdout.write(formatVerify(result, { color: Boolean(process.stdout.isTTY) && !process.env.NO_COLOR }) + '\n');
     return result.ok ? 0 : 1;
   }
 
   if (parsed.command === 'fix' || parsed.command === 'explain') {
-    const { project, map } = await buildModuleMap(parsed.folder, { onStatus: status });
+    const { project, map } = await buildModuleMap(parsed.folder, { onStatus: status, metafile: parsed.metafile });
     const report = analyze(map, { packageManager: project.packageManager, directDeps: directDepsOf(project.root) });
     const color = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
     if (parsed.command === 'explain') {
@@ -105,7 +107,7 @@ async function main(argv: string[]): Promise<number> {
       }
       if (!(await confirm('Apply this fix? It will be undone automatically if verify fails. [y/N] '))) return 0;
     }
-    const outcome = await applyFix(project, plan, { tests: parsed.tests, types: parsed.types, verify: parsed.verify, onStatus: status });
+    const outcome = await applyFix(project, plan, { tests: parsed.tests, types: parsed.types, browser: parsed.browser, verify: parsed.verify, onStatus: status });
     if (parsed.json) {
       process.stdout.write(JSON.stringify(outcome, null, 2) + '\n');
     } else {
@@ -118,6 +120,7 @@ async function main(argv: string[]): Promise<number> {
 
   const { project, map } = await buildModuleMap(parsed.folder, {
     dir: parsed.dir,
+    metafile: parsed.metafile,
     noCache: parsed.noCache,
     onStatus: status,
   });

@@ -13,7 +13,7 @@ export interface TerminalOptions {
   budgets?: Record<string, number>;
 }
 
-const BUNDLER_NAMES: Record<string, string> = { vite: 'Vite', webpack: 'webpack', 'source maps': 'source maps' };
+const BUNDLER_NAMES: Record<string, string> = { vite: 'Vite', webpack: 'webpack', rspack: 'Rspack', esbuild: 'esbuild', 'source maps': 'source maps' };
 
 export function formatTerminal(report: Report, options: TerminalOptions = {}): string {
   const width = Math.max(60, Math.min(options.width ?? 80, 100));
@@ -150,6 +150,27 @@ export function formatVerify(result: VerifyResult, options: { color?: boolean } 
 
   out.push(`Tests   ${describeCheck(result.tests, good, bad, dim)}`);
   out.push(`Types   ${describeCheck(result.types, good, bad, dim)}`);
+  const b = result.browser;
+  if (b.status === 'skipped') {
+    out.push(`Chrome  ${dim(`skipped. ${b.note ?? ''}`.trim())}`);
+  } else {
+    const errors = b.pages.flatMap((p) => p.newErrors.map((e) => `${p.page}: ${e}`));
+    out.push(`Chrome  ${errors.length ? bad(`${errors.length} new error${errors.length === 1 ? '' : 's'}`) : good(`${b.pages.length} page${b.pages.length === 1 ? '' : 's'} loaded with no new errors`)}`);
+    for (const e of errors.slice(0, 5)) out.push(bad(`        ${e}`));
+    for (const i of b.interactions) {
+      if (i.error) {
+        out.push(`        ${bad(`"${i.name}" couldn't run: ${i.error}`)}`);
+        continue;
+      }
+      const timing = `"${i.name}" ${i.afterMs} ms (was ${i.beforeMs} ms, on Fast 3G)`;
+      out.push(`        ${i.slower ? bad(timing) : good(timing)}`);
+      if (i.smoothness) {
+        const v = i.smoothness;
+        const line = `"${i.name}" smoothness: ${v.verdict.replace(/-/g, ' ')}`;
+        out.push(`        ${v.verdict === 'worse' ? bad(line) : dim(line)}`);
+      }
+    }
+  }
   for (const [label, check] of [['Tests', result.tests], ['Types', result.types]] as const) {
     if (check.status === 'failed' && check.note) {
       out.push('', dim(`${label} output (last lines):`));

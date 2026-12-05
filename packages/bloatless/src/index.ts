@@ -23,3 +23,6 @@ export { runCi, formatMarkdown, reasonFrom } from './ci.ts';
 export type { CiOptions, CiResult } from './ci.ts';
 export { loadConfig, parseSize } from './config.ts';
 export type { Config } from './config.ts';
+export { checkInBrowser, serve } from './browser.ts';
+export type { BrowserResult } from './browser.ts';
+export type { Interaction, InteractionStep } from './config.ts';

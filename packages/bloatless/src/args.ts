@@ -13,6 +13,8 @@ export interface Args {
   dryRun?: boolean;
   verify?: boolean;
   comment?: boolean;
+  metafile?: string;
+  browser?: boolean;
 }
 
 export function parseArgs(argv: string[]): Args | 'help' | 'version' {
@@ -31,6 +33,7 @@ export function parseArgs(argv: string[]): Args | 'help' | 'version' {
     else if (a === '--comment') args.comment = true;
     else if (a === '--no-verify') args.verify = false;
     else if (a === '--no-types') args.types = false;
+    else if (a === '--no-browser') args.browser = false;
     else if (a === '--base') {
       const v = argv[++i];
       if (!v) throw new UsageError('--base needs a commit, for example: bloatless verify --base main');
@@ -41,6 +44,11 @@ export function parseArgs(argv: string[]): Args | 'help' | 'version' {
       if (!v) throw new UsageError('--dir needs a folder, for example: bloatless --dir dist');
       args.dir = v;
     } else if (a.startsWith('--dir=')) args.dir = a.slice('--dir='.length);
+    else if (a === '--metafile') {
+      const v = argv[++i];
+      if (!v) throw new UsageError('--metafile needs a path, for example: bloatless --metafile dist/meta.json');
+      args.metafile = v;
+    } else if (a.startsWith('--metafile=')) args.metafile = a.slice('--metafile='.length);
     else if (a.startsWith('-')) throw new UsageError(`Unknown option ${a}. Run bloatless --help to see the options.`);
     else positional.push(a);
   }

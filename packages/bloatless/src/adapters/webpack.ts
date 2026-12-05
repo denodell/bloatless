@@ -4,17 +4,12 @@ import type { EntryNode, ImportEdge, ModuleMap, ModuleNode } from '../types.ts';
 import { chunkFromFile, importFromProject, isFile, moduleNode, normalizeId, refineWithSourcemap } from './shared.ts';
 import { sourceToId } from './sourcemap.ts';
 
-const CONFIG_NAMES = [
-  'webpack.config.js',
-  'webpack.config.mjs',
-  'webpack.config.cjs',
-  'webpack.config.ts',
-  'webpack.config.mts',
-  'webpack.config.cts',
-];
+const EXTENSIONS = ['js', 'mjs', 'cjs', 'ts', 'mts', 'cts'];
 
-export function findWebpackConfig(root: string): string | undefined {
-  return CONFIG_NAMES.map((n) => join(root, n)).find(isFile);
+export type WebpackKind = 'webpack' | 'rspack';
+
+export function findWebpackConfig(root: string, kind: WebpackKind = 'webpack'): string | undefined {
+  return EXTENSIONS.map((e) => join(root, `${kind}.config.${e}`)).find(isFile);
 }
 
 /** The stats fields the module map needs, and nothing else, so big apps stay fast. */
@@ -47,11 +42,12 @@ export const STATS_OPTIONS = {
   chunkModulesSpace: Infinity,
 };
 
-export async function webpackAdapter(root: string, outDir: string): Promise<ModuleMap> {
-  const configPath = findWebpackConfig(root);
-  if (!configPath) throw new Error('Found webpack but no webpack.config.js. Point bloatless at your build output with --dir.');
-  const { mod, version } = await importFromProject(root, 'webpack');
-  const webpack = mod.default ?? mod;
+/** webpack and Rspack share a config format, a compiler API and a stats format, so one adapter covers both. */
+export async function webpackAdapter(root: string, outDir: string, kind: WebpackKind = 'webpack'): Promise<ModuleMap> {
+  const configPath = findWebpackConfig(root, kind);
+  if (!configPath) throw new Error(`Found ${kind} but no ${kind}.config.js. Point bloatless at your build output with --dir.`);
+  const { mod, version } = await importFromProject(root, kind === 'rspack' ? '@rspack/core' : 'webpack');
+  const webpack = kind === 'rspack' ? (mod.rspack ?? mod.default?.rspack ?? mod.default) : (mod.default ?? mod);
 
   const sink: { graph?: CapturedGraph } = {};
   let config = await loadConfig(configPath);
@@ -81,7 +77,8 @@ export async function webpackAdapter(root: string, outDir: string): Promise<Modu
     });
   });
 
-  return statsToModuleMap(stats.toJson(STATS_OPTIONS), root, outDir, version, sink.graph);
+  const map = statsToModuleMap(stats.toJson(STATS_OPTIONS), root, outDir, version, sink.graph);
+  return { ...map, bundler: kind };
 }
 
 async function loadConfig(path: string): Promise<any> {
@@ -124,13 +121,19 @@ export function graphPlugin(sink: { graph?: CapturedGraph }) {
       compiler.hooks.done.tap('bloatless', (stats: any) => {
         const compilation = stats.compilation;
         const mg = compilation.moduleGraph;
+        // Rspack's JS API may not expose the module graph; stats "reasons" are the fallback then.
+        if (typeof mg?.getOutgoingConnections !== 'function') return;
         const edges: CapturedGraph['edges'] = [];
         const visit = (m: any) => {
           for (const conn of mg.getOutgoingConnections(m)) {
             if (!conn.module || conn.module === m) continue;
             if (typeof conn.isTargetActive === 'function' && !conn.isTargetActive(undefined)) continue;
-            const block = conn.dependency ? mg.getParentBlock(conn.dependency) : undefined;
-            const dynamic = Boolean(block && block.constructor?.name === 'AsyncDependenciesBlock');
+            const dep = conn.dependency;
+            // Both bundlers name lazy imports "import()"; webpack also marks them with an async block.
+            const block = dep && typeof mg.getParentBlock === 'function' ? mg.getParentBlock(dep) : undefined;
+            const dynamic =
+              (typeof dep?.type === 'string' && dep.type.startsWith('import()')) ||
+              Boolean(block && block.constructor?.name === 'AsyncDependenciesBlock');
             edges.push([m.identifier(), conn.module.identifier(), dynamic]);
           }
         };
@@ -184,12 +187,19 @@ export function statsToModuleMap(
         reasons: c.reasons ?? [],
       }));
       flat.push(...children);
-      const rootName = String(m.name ?? '').split(' + ')[0];
-      const rootChild = children.find((c, i) => m.modules[i].name === rootName) ?? children[0];
-      if (rootChild) {
-        idByIdentifier.set(m.identifier, rootChild.id);
-        rootChild.reasons = [...rootChild.reasons, ...(m.reasons ?? [])];
+      // The parent's identifier starts with its root module's path, which stats may not list as a child.
+      const rootId = normalizeId(resourceFromIdentifier(m.identifier), root);
+      let rootChild = children.find((c) => c.id === rootId);
+      if (!rootChild) {
+        rootChild = { identifier: `${m.identifier}#root`, id: rootId, size: 0, chunks: m.chunks ?? [], reasons: [] };
+        flat.push(rootChild);
       }
+      idByIdentifier.set(m.identifier, rootChild.id);
+      rootChild.reasons = [...rootChild.reasons, ...(m.reasons ?? [])];
+      // Stats sometimes list only some of the merged modules. Credit the rest to the root for now;
+      // the source map splits it properly later.
+      const listed = children.reduce((a, c) => a + c.size, 0);
+      if ((m.size ?? 0) > listed) rootChild.size += (m.size ?? 0) - listed;
     } else {
       flat.push({
         identifier: m.identifier,
@@ -218,6 +228,10 @@ export function statsToModuleMap(
   const toId = (identifier: string) =>
     idByIdentifier.get(identifier) ?? normalizeId(resourceFromIdentifier(identifier), root);
 
+  // Entry markers from stats "reasons": the fallback when the module graph doesn't name an entry clearly.
+  const statsEntries = new Set<string>();
+  for (const f of flat) if (f.reasons.some((r: any) => r.type === 'entry')) statsEntries.add(f.id);
+
   if (captured) {
     for (const [from, to, dynamic] of captured.edges) {
       const f = toId(from);
@@ -229,18 +243,13 @@ export function statsToModuleMap(
     for (const [name, ids] of Object.entries(captured.entries)) entryModulesByName.set(name, ids.map(toId));
   } else {
     // Fallback for stats files on their own: rebuild edges from "reasons".
-    const entryModules = new Set<string>();
     for (const f of flat) {
       for (const r of f.reasons) {
-        if (r.type === 'entry') {
-          entryModules.add(f.id);
-          continue;
-        }
+        if (r.type === 'entry') continue;
         const importer = r.resolvedModuleIdentifier ?? r.moduleIdentifier;
         addEdge(importer ? idByIdentifier.get(importer) : undefined, f.id, typeof r.type === 'string' && r.type.startsWith('import()'));
       }
     }
-    for (const name of Object.keys(json.entrypoints ?? {})) entryModulesByName.set(name, [...entryModules]);
   }
 
   const jsFile = (files: string[] | undefined) => (files ?? []).find((x) => /\.[mc]?js$/.test(x));
@@ -264,7 +273,7 @@ export function statsToModuleMap(
     chunkFromFile(
       outDir,
       file,
-      refineWithSourcemap(outDir, file, bytesByFile.get(file) ?? {}, (src, dir) => sourceToId(src, undefined, dir, root)),
+      refineWithSourcemap(outDir, file, bytesByFile.get(file) ?? {}, (src, dir) => sourceToId(src, undefined, dir, root), (id) => modules.has(id)),
     ),
   );
 
@@ -274,7 +283,8 @@ export function statsToModuleMap(
       .map((id: string | number) => fileByChunkId.get(String(id)))
       .filter((x: string | undefined): x is string => Boolean(x));
     const inPage = new Set(initialChunks.flatMap((file: string) => Object.keys(bytesByFile.get(file) ?? {})));
-    const starts = (entryModulesByName.get(name) ?? []).filter((id) => inPage.has(id));
+    let starts = (entryModulesByName.get(name) ?? []).filter((id) => inPage.has(id));
+    if (starts.length === 0) starts = [...statsEntries].filter((id) => inPage.has(id));
     entries.push({ name, modules: starts, initialChunks });
   }
 

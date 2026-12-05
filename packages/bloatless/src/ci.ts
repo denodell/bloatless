@@ -71,7 +71,7 @@ export async function runCi(dir: string, options: CiOptions = {}): Promise<CiRes
   let overBudget = 0;
   if (base) {
     ensureCommit(project.root, base, status);
-    const result = await verify(project.root, { base, tests: false, types: false, onStatus: status });
+    const result = await verify(project.root, { base, tests: false, types: false, browser: false, onStatus: status });
     markdown = formatMarkdown(result, reason);
     overBudget = result.overBudget.length;
   } else {

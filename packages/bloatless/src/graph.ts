@@ -10,8 +10,11 @@ export function compressedShares(chunks: ChunkNode[]): Map<string, number> {
   for (const c of chunks) {
     const total = Object.values(c.moduleBytes).reduce((a, b) => a + b, 0);
     if (total === 0) continue;
+    // Inlined data: URLs aren't module code, so they don't count toward any module's share.
+    const inline = (c.inlineData ?? []).reduce((a, d) => a + d.compressedBytes, 0);
+    const available = Math.max(0, c.compressedBytes - inline);
     for (const [id, n] of Object.entries(c.moduleBytes)) {
-      out.set(id, (out.get(id) ?? 0) + (n / total) * c.compressedBytes);
+      out.set(id, (out.get(id) ?? 0) + (n / total) * available);
     }
   }
   return out;

@@ -70,6 +70,8 @@ export function explain(map: ModuleMap, report: Report, ref: string | number): E
         `Reinstall, then check that only one copy of ${finding.package} is left.`,
       ];
       break;
+    default:
+      steps = [finding.fix];
   }
   steps.push('Run bloatless verify to confirm the page got smaller and the tests and type check still pass.');
 

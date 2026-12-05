@@ -124,7 +124,18 @@ export function measureFile(path: string): { rawBytes: number; compressedBytes: 
 
 export function chunkFromFile(outDir: string, file: string, moduleBytes: Record<string, number>): ChunkNode {
   const sizes = measureFile(join(outDir, file));
-  return { file, moduleBytes, ...sizes };
+  const inlineData = findInlineData(readFileSync(join(outDir, file), 'utf8'));
+  return { file, moduleBytes, ...sizes, ...(inlineData.length ? { inlineData } : {}) };
+}
+
+/** Images, fonts and other files inlined as base64 data: URLs, 750 bytes or more. */
+export function findInlineData(code: string): NonNullable<ChunkNode['inlineData']> {
+  const out: NonNullable<ChunkNode['inlineData']> = [];
+  for (const m of code.matchAll(/data:([\w.+-]+\/[\w.+-]+)(?:;[\w=.-]+)*;base64,([A-Za-z0-9+/]{1000,}={0,2})/g)) {
+    const raw = Buffer.from(m[0]);
+    out.push({ mime: m[1]!, rawBytes: raw.length, compressedBytes: brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length });
+  }
+  return out;
 }
 
 /**
@@ -137,6 +148,8 @@ export function refineWithSourcemap(
   file: string,
   moduleBytes: Record<string, number>,
   toId: (source: string, mapDir: string) => string,
+  /** Modules the source map may add even though the bundler didn't list them in this chunk. */
+  known?: (id: string) => boolean,
 ): Record<string, number> {
   const abs = join(outDir, file);
   const mapPath = abs + '.map';
@@ -157,7 +170,7 @@ export function refineWithSourcemap(
     const src = map.sources[idx];
     if (typeof src !== 'string') continue;
     const id = toId(src, dirname(mapPath));
-    if (!(id in moduleBytes)) continue;
+    if (!(id in moduleBytes) && !known?.(id)) continue;
     minified[id] = (minified[id] ?? 0) + n;
     attributed += n;
   }

@@ -88,7 +88,7 @@ export const TOOLS = [
     name: 'verify',
     title: 'Verify a change',
     description:
-      'Compare the working tree with the last commit: first-load size per page, findings fixed and added, and whether the tests and type check pass. ok is true only when no page got bigger and nothing failed. Call it after every change.',
+      'Compare the working tree with the last commit: first-load size per page, findings fixed and added, whether the tests and type check pass, and, when puppeteer-core is installed, new errors in Chrome and slower interactions. ok is true only when no page got bigger and nothing failed. Call it after every change.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -96,6 +96,7 @@ export const TOOLS = [
         base: { type: 'string', description: 'Commit to compare against. Defaults to HEAD.' },
         tests: { type: 'boolean', description: 'Run the project tests. Defaults to true.' },
         types: { type: 'boolean', description: 'Run the type check. Defaults to true.' },
+        browser: { type: 'boolean', description: 'Load pages and time configured interactions in Chrome. Defaults to true; skipped when puppeteer-core is not installed.' },
       },
     },
   },
@@ -172,7 +173,7 @@ export function createServer(defaultFolder = process.cwd()): Server {
         return { text: parts.filter(Boolean).join('\n\n'), structured: { plan, outcome }, isError: !outcome.kept };
       }
       case 'verify': {
-        const result = await verify(folder, { base: args?.base, tests: args?.tests, types: args?.types });
+        const result = await verify(folder, { base: args?.base, tests: args?.tests, types: args?.types, browser: args?.browser });
         return { text: formatVerify(result), structured: result };
       }
       default:

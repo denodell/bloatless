@@ -36,6 +36,8 @@ export interface ChunkNode {
   rawBytes: number;
   /** Size of the output file after brotli compression. */
   compressedBytes: number;
+  /** Files inlined into this chunk as data: URLs, such as images and fonts. */
+  inlineData?: { mime: string; rawBytes: number; compressedBytes: number }[];
 }
 
 export interface EntryNode {
@@ -60,6 +62,15 @@ export interface ModuleMap {
   hasImportGraph: boolean;
   /** Things the user should know about how the map was made. */
   notes: string[];
+  /**
+   * Modules the bundler kept even though none of their exports are used,
+   * because it couldn't prove they're safe to drop. Only Rollup-based builds report this.
+   */
+  keptWithoutExports?: string[];
+  /** Where the built files are, for the browser check. */
+  outDir?: string;
+  /** The fingerprint of the source the build in outDir came from. */
+  buildKey?: string;
 }
 
 export type FindingKind =
@@ -67,7 +78,12 @@ export type FindingKind =
   | 'defeated-lazy'
   | 'replaceable'
   | 'commonjs'
-  | 'duplicate';
+  | 'duplicate'
+  | 'polyfills'
+  | 'locales'
+  | 'dev-build'
+  | 'side-effects'
+  | 'inline-assets';
 
 export interface Finding {
   kind: FindingKind;

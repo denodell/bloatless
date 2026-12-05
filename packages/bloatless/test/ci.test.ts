@@ -38,7 +38,7 @@ test('parseSize understands bytes, KB and MB', () => {
 test('loadConfig reads budgets from package.json and explains bad values', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bloatless-config-'));
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ bloatless: { budgets: { '/': '150 KB', '*': 200000 } } }));
-  assert.deepEqual(loadConfig(dir), { budgets: { '/': 150_000, '*': 200_000 } });
+  assert.deepEqual(loadConfig(dir), { budgets: { '/': 150_000, '*': 200_000 }, interactions: [] });
   writeFileSync(join(dir, 'bloatless.config.json'), JSON.stringify({ budgets: { '/': 'huge' } }));
   assert.throws(() => loadConfig(dir), /isn't a size bloatless understands/);
 });
@@ -93,7 +93,7 @@ test('ci end to end: a pull request over budget fails and its comment is posted,
   for (const f of ['index.html', 'package-lock.json', 'src']) cpSync(join(fixture, f), join(dir, f), { recursive: true });
   symlinkSync(join(fixture, 'node_modules'), join(dir, 'node_modules'), 'dir');
   const pkg = JSON.parse(readFileSync(join(fixture, 'package.json'), 'utf8'));
-  pkg.bloatless = { budgets: { '/': '80 KB' } };
+  pkg.bloatless = { budgets: { '/': '120 KB' } };
   writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg, null, 2));
   writeFileSync(join(dir, '.gitignore'), 'node_modules\n');
   writeFileSync(join(dir, 'src/utils/index.js'), "export * from './date.js';\n");
@@ -153,7 +153,7 @@ test('ci end to end: a pull request over budget fails and its comment is posted,
   try {
     const first = await runCi('Adds charts back.');
     assert.equal(first.code, 1, first.stderr);
-    assert.match(first.stdout, /went over its 80 KB budget/);
+    assert.match(first.stdout, /went over its 120 KB budget/);
     assert.match(first.stdout, /chart\.js adds/);
     assert.equal(requests.filter((r) => r.method === 'POST').length, 1);
     assert.equal(requests.find((r) => r.method === 'POST')!.url, '/repos/o/r/issues/12/comments');

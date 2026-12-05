@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { findWebpackConfig } from './adapters/webpack.ts';
 import { childEnv } from './env.ts';
 
-export type BundlerKind = 'vite' | 'webpack' | 'next' | 'unknown';
+export type BundlerKind = 'vite' | 'webpack' | 'rspack' | 'next' | 'unknown';
 
 export interface Project {
   root: string;
@@ -27,6 +27,7 @@ const LOCKFILES: [string, Project['packageManager']][] = [
 const CONFIG_GLOBS = [
   'vite.config.js', 'vite.config.mjs', 'vite.config.cjs', 'vite.config.ts', 'vite.config.mts',
   'webpack.config.js', 'webpack.config.mjs', 'webpack.config.cjs', 'webpack.config.ts',
+  'rspack.config.js', 'rspack.config.mjs', 'rspack.config.cjs', 'rspack.config.ts',
   'next.config.js', 'next.config.mjs', 'next.config.ts',
   'babel.config.js', '.babelrc', '.browserslistrc', 'tsconfig.json', 'package.json',
 ];
@@ -43,6 +44,7 @@ export function detectProject(dir: string): Project {
   let bundler: BundlerKind = 'unknown';
   if (deps.next) bundler = 'next';
   else if (deps.vite || deps['rolldown-vite']) bundler = 'vite';
+  else if ((deps['@rspack/core'] || deps['@rspack/cli']) && findWebpackConfig(root, 'rspack')) bundler = 'rspack';
   else if (deps.webpack && findWebpackConfig(root)) bundler = 'webpack';
 
   const lock = LOCKFILES.find(([f]) => existsSync(join(root, f)));

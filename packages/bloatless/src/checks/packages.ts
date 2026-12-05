@@ -3,6 +3,7 @@ import { compressedShares } from '../graph.ts';
 import { kb } from '../format.ts';
 import type { Finding, PackageRef } from '../types.ts';
 import { replacementFor } from './replacements.ts';
+import { isPolyfill } from './extra.ts';
 
 export const MIN_PACKAGE_BYTES = 1_000;
 export const MIN_COMMONJS_BYTES = 5_000;
@@ -69,7 +70,7 @@ export function packageFindings(ctx: PackageContext): Finding[] {
   const findings: Finding[] = [];
   const seenNames = new Set<string>();
   for (const u of packageUse(ctx).values()) {
-    if (!isActionable(u, ctx) || seenNames.has(u.pkg.name)) continue;
+    if (!isActionable(u, ctx) || seenNames.has(u.pkg.name) || isPolyfill(u.pkg.name)) continue;
     const { savings, pages, lazyOnly } = weigh(u);
     const name = u.pkg.name;
     const advice = replacementFor(name);
