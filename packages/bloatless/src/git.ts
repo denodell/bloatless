@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { relative } from 'node:path';
+import { childEnv } from './env.ts';
 
 function git(cwd: string, args: string[]): { ok: boolean; out: string; err: string } {
-  const res = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const res = spawnSync('git', args, { cwd, encoding: 'utf8', env: childEnv() });
   return { ok: res.status === 0, out: (res.stdout ?? '').trim(), err: (res.stderr ?? '').trim() };
 }
 

@@ -15,13 +15,14 @@ test('initialize agrees a protocol version and lists the tools', async () => {
   assert.equal(init.result.protocolVersion, '2025-03-26');
   assert.equal(init.result.serverInfo.name, 'bloatless');
   assert.match(init.result.instructions, /call verify/);
+  assert.match(init.result.instructions, /apply: true/);
 
   const unknownVersion: any = await server.handle({ jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '1999-01-01' } });
   assert.equal(unknownVersion.result.protocolVersion, '2025-06-18');
 
   const list: any = await server.handle({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
-  assert.deepEqual(list.result.tools.map((t: any) => t.name), ['analyze', 'why', 'explain', 'verify']);
-  assert.equal(TOOLS.length, 4);
+  assert.deepEqual(list.result.tools.map((t: any) => t.name), ['analyze', 'why', 'explain', 'fix', 'verify']);
+  assert.equal(TOOLS.length, 5);
 });
 
 test('notifications get no reply, unknown methods get an error', async () => {
@@ -67,6 +68,7 @@ test('over stdio: analyze, explain and why on the Vite fixture', { skip: !exists
   send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'analyze', arguments: {} } });
   send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'explain', arguments: { finding: 'chart.js' } } });
   send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'why', arguments: { target: 'chart.js' } } });
+  send({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'fix', arguments: { finding: 'lodash' } } });
 
   const analyze = await waitFor(2);
   assert.equal(analyze.result.isError, false);
@@ -80,6 +82,11 @@ test('over stdio: analyze, explain and why on the Vite fixture', { skip: !exists
 
   const why = await waitFor(4);
   assert.match(why.result.content[0].text, /src\/utils\/index\.js/);
+
+  const fix = await waitFor(5);
+  assert.equal(fix.result.structuredContent.kind, 'codemod');
+  assert.match(fix.result.content[0].text, /\+import \{ capitalize \} from 'lodash-es';/);
+  assert.match(fix.result.content[0].text, /apply: true/);
 
   child.stdin.end();
   await new Promise((r) => child.on('exit', r));

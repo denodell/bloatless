@@ -47,6 +47,45 @@ npx bloatless why chart.js
 
 In this example, a barrel file in `src/utils` is the reason a chart library loads on every page. `why` also takes a file path, such as `bloatless why src/editor.js`.
 
+For the full picture on one finding, `bloatless explain 1` shows the import chains, the files to change, and the steps to fix it.
+
+## Fix a finding
+
+Some findings have a safe automatic fix. `fix` shows you the change before it makes it:
+
+```sh
+npx bloatless fix 2
+```
+
+```
+Finding 2: lodash can't be trimmed, so all 21 KB of it ships (saves about 21 KB)
+
+Switch 1 file from lodash to named imports from lodash-es, so the bundler can drop the functions you don't use.
+
+--- a/src/main.js
++++ b/src/main.js
+@@ -2,10 +2,10 @@
+-import _ from 'lodash';
++import { capitalize } from 'lodash-es';
+...
+
+Then runs
+  npm install lodash-es
+  npm uninstall lodash
+
+Apply this fix? It will be undone automatically if verify fails. [y/N]
+```
+
+Once you say yes, it makes the change and runs `verify`. If the page didn't get smaller, or a test or the type check failed, it puts your files and dependencies back the way they were. Your working tree needs to be clean first, so the fix can be checked and undone on its own.
+
+The automatic fixes are:
+
+- **lodash to lodash-es**, as named imports the bundler can trim. A file that uses lodash in a way that can't be converted safely, such as `_.chain`, is left alone and listed.
+- **e18e's codemods** for packages that have one, such as `qs` and `object-assign`. These need `module-replacements-codemods` installed as a dev dependency, and `fix` tells you when that would help.
+- **Deduping** a package installed twice at the same major version.
+
+Other findings, like lazy loading, depend on how your app works, so `fix` gives you the steps instead. `--dry-run` shows the change without making it, and `--yes` applies it without asking.
+
 ## Check a change before you commit it
 
 After you change something, `verify` compares your working tree with your last commit:
@@ -74,7 +113,7 @@ It builds your last commit in a temporary git worktree, so your own files aren't
 
 ## Use it from your AI agent
 
-The [bloatless-mcp](https://www.npmjs.com/package/bloatless-mcp) package is an MCP server that gives your agent the same four steps: `analyze`, `why`, `explain` and `verify`. The agent makes the code change, and `verify` tells it whether the change worked.
+The [bloatless-mcp](https://www.npmjs.com/package/bloatless-mcp) package is an MCP server that gives your agent the same tools: `analyze`, `why`, `explain`, `fix` and `verify`. The agent makes the changes that need judgment, and `verify` tells it whether each one worked.
 
 ```json
 {
@@ -83,6 +122,8 @@ The [bloatless-mcp](https://www.npmjs.com/package/bloatless-mcp) package is an M
   }
 }
 ```
+
+The repo also has an [agent skill](https://github.com/denodell/bloatless/blob/main/skills/bloatless/SKILL.md) that teaches the agent the loop: one finding per commit, and only keep a change when `verify` passes. With Claude Code, you can copy the `skills/bloatless` folder into your project's `.claude/skills` folder.
 
 ## The checks
 
@@ -101,6 +142,8 @@ Each saving is an estimate of the compressed bytes that would leave the first lo
 ```
 bloatless [folder]            Build, measure, and list the top findings
 bloatless why <name> [folder] Show which imports pull a package or file into the first load
+bloatless explain <n>         Show the import chains, files to change, and steps for finding n
+bloatless fix <n>             Fix finding n where a safe automatic fix exists, then verify it
 bloatless verify [folder]     Check your changes against your last commit: size, tests, and types
 
 --all          Show every finding, not just the top 3
@@ -110,6 +153,8 @@ bloatless verify [folder]     Check your changes against your last commit: size,
 --base <ref>   The commit verify compares against, HEAD by default
 --no-tests     Skip the tests in verify
 --no-types     Skip the type check in verify
+--yes, -y      Apply a fix without asking
+--dry-run      Show what a fix would change, without changing anything
 ```
 
 A second run with no changes comes from a cache in `node_modules/.cache/bloatless`, so it's close to instant.

@@ -1,5 +1,5 @@
 export interface Args {
-  command: 'analyze' | 'why' | 'verify';
+  command: 'analyze' | 'why' | 'verify' | 'fix' | 'explain';
   target?: string;
   folder: string;
   all: boolean;
@@ -9,6 +9,9 @@ export interface Args {
   base?: string;
   tests?: boolean;
   types?: boolean;
+  yes?: boolean;
+  dryRun?: boolean;
+  verify?: boolean;
 }
 
 export function parseArgs(argv: string[]): Args | 'help' | 'version' {
@@ -22,6 +25,9 @@ export function parseArgs(argv: string[]): Args | 'help' | 'version' {
     else if (a === '--json') args.json = true;
     else if (a === '--no-cache') args.noCache = true;
     else if (a === '--no-tests') args.tests = false;
+    else if (a === '--yes' || a === '-y') args.yes = true;
+    else if (a === '--dry-run') args.dryRun = true;
+    else if (a === '--no-verify') args.verify = false;
     else if (a === '--no-types') args.types = false;
     else if (a === '--base') {
       const v = argv[++i];
@@ -40,6 +46,11 @@ export function parseArgs(argv: string[]): Args | 'help' | 'version' {
     args.command = 'why';
     args.target = positional[1];
     if (!args.target) throw new UsageError('Tell me what to look for, for example: bloatless why chart.js');
+    args.folder = positional[2] ?? '.';
+  } else if (positional[0] === 'fix' || positional[0] === 'explain') {
+    args.command = positional[0];
+    args.target = positional[1];
+    if (!args.target) throw new UsageError(`Tell me which finding, for example: bloatless ${positional[0]} 1`);
     args.folder = positional[2] ?? '.';
   } else if (positional[0] === 'verify') {
     args.command = 'verify';

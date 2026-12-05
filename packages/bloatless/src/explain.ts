@@ -36,13 +36,19 @@ export function explain(map: ModuleMap, report: Report, ref: string | number): E
 
   let steps: string[];
   switch (finding.kind) {
-    case 'eager-package':
+    case 'eager-package': {
       steps = [
         `Open ${files} and work out when the code that uses ${finding.package} first runs.`,
         'If it only runs after a user interaction or on another route, replace the static import with import() at that point.',
-        'If the import comes through a barrel file that re-exports it, import the specific module instead, so the barrel stops pulling it in.',
       ];
+      const barrel = chains?.pages.flatMap((p) => p.chain.slice(1)).find((step) => /(^|\/)index\.[mc]?[jt]sx?$/.test(step));
+      if (barrel) {
+        steps.push(
+          `The import chain goes through ${barrel}. If that's a barrel file that re-exports ${importers[0] ?? 'it'}, import what you need from the specific module instead, so the barrel stops pulling ${finding.package} into pages that don't use it.`,
+        );
+      }
       break;
+    }
     case 'defeated-lazy':
       steps = [
         `Find the normal import of ${target} in ${files}.`,

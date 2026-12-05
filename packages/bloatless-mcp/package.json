@@ -1,6 +1,6 @@
 {
   "name": "bloatless-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "MCP server for Bloatless: lets your AI agent find what makes your JavaScript heavy, fix it, and verify the fix.",
   "type": "module",
   "license": "MIT",
@@ -37,7 +37,7 @@
     "test": "node --test --experimental-strip-types \"test/**/*.test.ts\""
   },
   "dependencies": {
-    "bloatless": "0.2.0"
+    "bloatless": "0.3.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

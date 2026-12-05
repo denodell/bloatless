@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { findWebpackConfig } from './adapters/webpack.ts';
+import { childEnv } from './env.ts';
 
 export type BundlerKind = 'vite' | 'webpack' | 'next' | 'unknown';
 
@@ -64,7 +65,7 @@ export function runBuildScript(project: Project): void {
     cwd: project.root,
     stdio: ['ignore', 'pipe', 'pipe'],
     encoding: 'utf8',
-    env: { ...process.env, NODE_ENV: 'production', GENERATE_SOURCEMAP: 'true' },
+    env: childEnv({ NODE_ENV: 'production', GENERATE_SOURCEMAP: 'true' }),
   });
   if (res.status !== 0) {
     const tail = (res.stderr || res.stdout || '').trim().split('\n').slice(-8).join('\n');

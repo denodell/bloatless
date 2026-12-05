@@ -1,7 +1,10 @@
 import { resolve } from 'node:path';
 import {
   analyze,
+  applyFix,
   buildModuleMap,
+  formatPlan,
+  planFix,
   directDepsOf,
   explain,
   formatExplanation,
@@ -22,7 +25,7 @@ import {
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 const INSTRUCTIONS = `Bloatless finds what makes a web app's JavaScript heavy and checks fixes.
-Typical loop: call analyze, pick the top finding, call explain with its number for the import chain and steps, make the change, then call verify.
+Typical loop: call analyze, pick the top finding, then call fix with its number. If fix has an automatic change, call it again with apply: true. If it returns steps instead, make the change yourself and call verify.
 Fix one finding per commit. Only keep a change when verify reports ok: true.`;
 
 const folderProp = {
@@ -67,6 +70,21 @@ export const TOOLS = [
     annotations: { readOnlyHint: true },
   },
   {
+    name: 'fix',
+    title: 'Fix a finding',
+    description:
+      'Plan an automatic fix for one finding: lodash to lodash-es, e18e codemods, or deduping. Returns the change and the commands it would run. With apply: true it makes the change, runs verify, and undoes everything if the page didn\'t get smaller or a check failed. The working tree must be clean. Findings that need judgment, such as lazy loading, come back as steps for you to follow instead.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...folderProp,
+        finding: { type: ['string', 'number'], description: 'The finding number from analyze, its key, or a package name.' },
+        apply: { type: 'boolean', description: 'Make the change and verify it. Defaults to false, which only shows the plan.' },
+      },
+      required: ['finding'],
+    },
+  },
+  {
     name: 'verify',
     title: 'Verify a change',
     description:
@@ -106,6 +124,11 @@ export function createServer(defaultFolder = process.cwd()): Server {
 
   const folderOf = (args: any) => resolve(defaultFolder, typeof args?.folder === 'string' ? args.folder : '.');
 
+  async function reportWithProject(folder: string) {
+    const { project, map } = await buildModuleMap(folder);
+    return { project, map, report: analyze(map, { packageManager: project.packageManager, directDeps: directDepsOf(project.root) }) };
+  }
+
   async function report(folder: string) {
     const { project, map } = await buildModuleMap(folder);
     return { map, report: analyze(map, { packageManager: project.packageManager, directDeps: directDepsOf(project.root) }) };
@@ -132,6 +155,21 @@ export function createServer(defaultFolder = process.cwd()): Server {
         const x = explain(map, r, args.finding);
         if (!x) return { text: `No finding matches "${args.finding}". There are ${r.findings.length} findings; call analyze to list them.`, isError: true };
         return { text: formatExplanation(x), structured: x };
+      }
+      case 'fix': {
+        if (args?.finding === undefined) return { text: 'Pass finding: a number from analyze, a key or a package name.', isError: true };
+        const { project, map, report: r } = await reportWithProject(folder);
+        const plan = await planFix({ project, map, report: r }, args.finding);
+        if (!plan) return { text: `No finding matches "${args.finding}". Call analyze to list them.`, isError: true };
+        const planText = formatPlan(plan, project);
+        if (plan.kind === 'manual' || !args.apply) {
+          const tail = plan.kind === 'manual' ? '\n\nMake this change yourself, then call verify.' : '\n\nCall fix again with apply: true to make this change and verify it.';
+          return { text: planText + tail, structured: plan };
+        }
+        const outcome = await applyFix(project, plan, {});
+        const parts = [planText, outcome.verify ? formatVerify(outcome.verify) : '', outcome.message];
+        if (outcome.commitMessage) parts.push(`Suggested commit message: ${outcome.commitMessage}`);
+        return { text: parts.filter(Boolean).join('\n\n'), structured: { plan, outcome }, isError: !outcome.kept };
       }
       case 'verify': {
         const result = await verify(folder, { base: args?.base, tests: args?.tests, types: args?.types });

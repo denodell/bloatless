@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { findInstalledPackage } from './adapters/shared.ts';
 import type { Project } from './detect.ts';
+import { childEnv } from './env.ts';
 
 export interface CheckResult {
   status: 'passed' | 'failed' | 'skipped';
@@ -21,7 +22,7 @@ function run(project: Project, cmd: string, args: string[]): { ok: boolean; outp
     cwd: project.root,
     encoding: 'utf8',
     timeout: TIMEOUT,
-    env: { ...process.env, CI: '1', FORCE_COLOR: '0', NO_COLOR: '1' },
+    env: childEnv({ CI: '1', FORCE_COLOR: '0', NO_COLOR: '1' }),
     maxBuffer: 64 * 1024 * 1024,
   });
   const output = `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
