@@ -1,6 +1,6 @@
 # Bloatless
 
-Bloatless finds what's making your JavaScript heavy and lists it in plain words, sorted by how much you'd save. It works with Vite, webpack, and any other bundler that writes source maps.
+Bloatless finds what's making your JavaScript heavy and lists it in plain words, sorted by how much you'd save. It works with Vite, webpack, Rspack, Rsbuild, esbuild, and any other bundler that writes source maps.
 
 ```sh
 npx bloatless
@@ -247,10 +247,13 @@ A second run with no changes comes from a cache in `node_modules/.cache/bloatles
 
 ## Bundler support
 
-- **Vite** and Rollup-based setups, through Vite's own build with a hidden reporting plugin.
-- **webpack 5** and **Rspack**, through your `webpack.config.js` or `rspack.config.js`, also as `.mjs` or `.cjs`. TypeScript configs aren't supported yet.
+- **Vite**, including Vite 8's Rolldown builds and SvelteKit, through Vite's own build with a hidden reporting plugin.
+- **webpack 5** and **Rspack**, through your `webpack.config.js` or `rspack.config.js`. TypeScript configs work on Node 22.18 and later, and configs that import other TypeScript files need `jiti` installed.
+- **Rsbuild**, through its own config and build API.
 - **esbuild**, through its metafile. Have your build script write the metafile, then tell Bloatless where it is with `"metafile": "dist/meta.json"` in the `bloatless` settings, or `--metafile`. Bloatless runs your `build` script and reads it.
 - **Anything else** that writes source maps. Bloatless runs your `build` script and reads the maps. You can also point it at a build you already have with `--dir dist`. Source maps say what's in each file but not who imports what, so `why` and the two lazy-loading checks aren't available this way.
+
+Bloatless works out the bundler from the config file in your app folder. When your build script names a config somewhere else, such as `rsbuild build --config ../../rsbuild.config.ts`, it uses that one. In a monorepo, run it in the app's folder: the bundler can be installed at the repo root.
 
 Next.js support is planned.
 

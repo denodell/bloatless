@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { sourcemapAdapter } from './adapters/sourcemap.ts';
 import { viteAdapter } from './adapters/vite.ts';
 import { esbuildAdapter } from './adapters/esbuild.ts';
+import { rsbuildAdapter } from './adapters/rsbuild.ts';
 import { loadConfig } from './config.ts';
 import { webpackAdapter } from './adapters/webpack.ts';
 import { detectProject, guessOutDir, runBuildScript, type Project } from './detect.ts';
@@ -87,7 +88,26 @@ export function fingerprint(project: Project, extra: string): string {
   return hash.digest('hex').slice(0, 16);
 }
 
+/**
+ * Some bundlers print their build log to stdout, which would corrupt --json
+ * output and the MCP server's message stream. While a build runs, stdout goes
+ * to stderr instead.
+ */
+async function withStdoutOnStderr<T>(run: () => Promise<T>): Promise<T> {
+  const original = process.stdout.write;
+  process.stdout.write = process.stderr.write.bind(process.stderr) as typeof process.stdout.write;
+  try {
+    return await run();
+  } finally {
+    process.stdout.write = original;
+  }
+}
+
 export async function buildModuleMap(dir: string, options: MapOptions = {}): Promise<MapResult> {
+  return withStdoutOnStderr(() => buildModuleMapInner(dir, options));
+}
+
+async function buildModuleMapInner(dir: string, options: MapOptions): Promise<MapResult> {
   const project = detectProject(dir);
   const status = options.onStatus ?? (() => {});
   const cache = cacheDir(project.root);
@@ -123,7 +143,10 @@ export async function buildModuleMap(dir: string, options: MapOptions = {}): Pro
       map = await viteAdapter(project.root, outDir);
     } else if (project.bundler === 'webpack' || project.bundler === 'rspack') {
       status(`Building with ${project.bundler === 'rspack' ? 'Rspack' : 'webpack'}`);
-      map = await webpackAdapter(project.root, outDir, project.bundler);
+      map = await webpackAdapter(project.root, outDir, project.bundler, project.bundlerConfig);
+    } else if (project.bundler === 'rsbuild') {
+      status('Building with Rsbuild');
+      map = await rsbuildAdapter(project.root, outDir, project.bundlerConfig);
     } else if (project.bundler === 'next') {
       throw new Error(
         'Next.js support is coming in a later release. For now, try Vercel\'s /next-bundle-optimizer, or run: bloatless --dir .next/static',

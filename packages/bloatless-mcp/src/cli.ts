@@ -7,7 +7,9 @@ import { createServer } from './server.ts';
  * Anything else, such as build output, goes to stderr so it never corrupts the stream.
  */
 const server = createServer(process.argv[2] ?? process.cwd());
-const write = (msg: object) => process.stdout.write(JSON.stringify(msg) + '\n');
+// Builds send stdout to stderr while they run, so keep the real stdout for replies.
+const stdoutWrite = process.stdout.write.bind(process.stdout);
+const write = (msg: object) => stdoutWrite(JSON.stringify(msg) + '\n');
 
 // Builds and test runners sometimes log with console.log. Keep that off stdout.
 console.log = (...args: unknown[]) => process.stderr.write(args.map(String).join(' ') + '\n');

@@ -70,6 +70,7 @@ test('over stdio: analyze, explain and why on the Vite fixture', { skip: !exists
   send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'why', arguments: { target: 'chart.js' } } });
   send({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'fix', arguments: { finding: 'lodash' } } });
 
+  try {
   const analyze = await waitFor(2);
   assert.equal(analyze.result.isError, false);
   assert.match(analyze.result.content[0].text, /chart\.js adds/);
@@ -88,6 +89,12 @@ test('over stdio: analyze, explain and why on the Vite fixture', { skip: !exists
   assert.match(fix.result.content[0].text, /\+import \{ capitalize \} from 'lodash-es';/);
   assert.match(fix.result.content[0].text, /apply: true/);
 
-  child.stdin.end();
-  await new Promise((r) => child.on('exit', r));
+  } finally {
+    // Never leave the server running if an assertion fails.
+    child.stdin.end();
+    const exited = new Promise((r) => child.on('exit', r));
+    const timer = setTimeout(() => child.kill('SIGKILL'), 5_000);
+    await exited;
+    clearTimeout(timer);
+  }
 });

@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { EntryNode, ImportEdge, ModuleMap, ModuleNode } from '../types.ts';
-import { chunkFromFile, importFromProject, isFile, moduleNode, normalizeId, refineWithSourcemap } from './shared.ts';
+import { chunkFromFile, findInstalledPackage, importFromProject, isFile, moduleNode, normalizeId, refineWithSourcemap } from './shared.ts';
+import { existsSync } from 'node:fs';
 import { sourceToId } from './sourcemap.ts';
 
 const EXTENSIONS = ['js', 'mjs', 'cjs', 'ts', 'mts', 'cts'];
@@ -43,14 +44,14 @@ export const STATS_OPTIONS = {
 };
 
 /** webpack and Rspack share a config format, a compiler API and a stats format, so one adapter covers both. */
-export async function webpackAdapter(root: string, outDir: string, kind: WebpackKind = 'webpack'): Promise<ModuleMap> {
-  const configPath = findWebpackConfig(root, kind);
+export async function webpackAdapter(root: string, outDir: string, kind: WebpackKind = 'webpack', configOverride?: string): Promise<ModuleMap> {
+  const configPath = configOverride ?? findWebpackConfig(root, kind);
   if (!configPath) throw new Error(`Found ${kind} but no ${kind}.config.js. Point bloatless at your build output with --dir.`);
   const { mod, version } = await importFromProject(root, kind === 'rspack' ? '@rspack/core' : 'webpack');
   const webpack = kind === 'rspack' ? (mod.rspack ?? mod.default?.rspack ?? mod.default) : (mod.default ?? mod);
 
   const sink: { graph?: CapturedGraph } = {};
-  let config = await loadConfig(configPath);
+  let config = await loadConfig(configPath, root);
   if (Array.isArray(config)) config = config.find((c: any) => !c.target || c.target === 'web') ?? config[0];
   config = {
     ...config,
@@ -81,13 +82,24 @@ export async function webpackAdapter(root: string, outDir: string, kind: Webpack
   return { ...map, bundler: kind };
 }
 
-async function loadConfig(path: string): Promise<any> {
-  if (/\.[mc]?ts$/.test(path)) {
-    throw new Error(
-      `${path.split('/').pop()} is TypeScript, which bloatless 0.1 can't load yet. Build your app, then run: bloatless --dir <output folder>`,
-    );
+async function loadConfig(path: string, root: string): Promise<any> {
+  let imported: any;
+  try {
+    // Node 22.18 and later strip TypeScript types themselves, so a .ts config usually imports as is.
+    imported = await import(pathToFileURL(path).href);
+  } catch (err) {
+    if (!/\.[mc]?ts$/.test(path)) throw err;
+    // Configs that import other .ts files without extensions need a loader. Use jiti if the project has it.
+    const jitiDir = findInstalledPackage(root, 'jiti');
+    if (!jitiDir) {
+      throw new Error(
+        `Couldn't load ${path.split('/').pop()}: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}. Installing jiti as a dev dependency lets bloatless load TypeScript configs like this one.`,
+      );
+    }
+    const { mod } = await importFromProject(root, 'jiti');
+    const createJiti = mod.createJiti ?? mod.default;
+    imported = await createJiti(pathToFileURL(path).href).import(path);
   }
-  const imported = await import(pathToFileURL(path).href);
   let config = imported.default ?? imported;
   if (typeof config === 'function') {
     config = await config({ production: true }, { mode: 'production', env: { production: true } });
@@ -285,7 +297,9 @@ export function statsToModuleMap(
     const inPage = new Set(initialChunks.flatMap((file: string) => Object.keys(bytesByFile.get(file) ?? {})));
     let starts = (entryModulesByName.get(name) ?? []).filter((id) => inPage.has(id));
     if (starts.length === 0) starts = [...statsEntries].filter((id) => inPage.has(id));
-    entries.push({ name, modules: starts, initialChunks });
+    // An entry with its own HTML page, as html-webpack-plugin and Rsbuild make, is named by its route.
+    const page = existsSync(join(outDir, `${name}.html`)) ? (name === 'index' ? '/' : `/${name}.html`) : name;
+    entries.push({ name: page, modules: starts, initialChunks });
   }
 
   return {
