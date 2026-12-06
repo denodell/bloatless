@@ -2,8 +2,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { findInstalledPackage } from './adapters/shared.ts';
-import type { Interaction } from './config.ts';
+import type { Journey, Step } from './contract.ts';
+import { findInstalledPackage } from './packages.ts';
 
 /**
  * The browser step of verify: load the before and after builds in headless
@@ -111,12 +111,12 @@ const CHROME_PATHS = [
 ];
 
 function chromePath(): string | undefined {
-  return process.env.BLOATLESS_CHROME_PATH ?? process.env.JANKLESS_CHROME_PATH ?? CHROME_PATHS.find(existsSync);
+  return process.env.CHROME_PATH ?? process.env.JANKLESS_CHROME_PATH ?? CHROME_PATHS.find(existsSync);
 }
 
 export interface BrowserOptions {
   pages: string[];
-  interactions: Interaction[];
+  journeys: Journey[];
   /** Runs per interaction per build. The median is used. */
   runs?: number;
   /** Where Jankless keeps its baselines. */
@@ -144,7 +144,7 @@ export async function checkInBrowser(root: string, beforeDir: string, afterDir: 
       ...(executablePath ? { executablePath } : { channel: 'chrome' }),
     });
   } catch (err) {
-    return skipped(`Couldn't start Chrome: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}. Set BLOATLESS_CHROME_PATH to its location.`);
+    return skipped(`Couldn't start Chrome: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}. Set CHROME_PATH to its location.`);
   }
 
   const before = await serve(beforeDir);
@@ -163,7 +163,7 @@ export async function checkInBrowser(root: string, beforeDir: string, afterDir: 
     // Interactions: time them on a throttled connection, so a lazy chunk's download shows.
     const interactions: InteractionCheck[] = [];
     const runs = options.runs ?? 3;
-    for (const it of options.interactions) {
+    for (const it of options.journeys) {
       status(`Timing "${it.name}"`);
       const check: InteractionCheck = { name: it.name, page: it.page, slower: false };
       try {
@@ -183,12 +183,12 @@ export async function checkInBrowser(root: string, beforeDir: string, afterDir: 
     const adhoc = await importFrom(root, 'jankless', './adhoc');
     const chrome = await importFrom(root, 'chrome-jankless');
     if (adhoc?.measureAdhoc && chrome?.chromeAdapter) {
-      for (const [i, it] of options.interactions.entries()) {
+      for (const [i, it] of options.journeys.entries()) {
         const check = interactions[i]!;
         if (check.error) continue;
         status(`Measuring smoothness of "${it.name}" with Jankless`);
-        const steps = it.steps.map(toJanklessStep);
-        const label = `bloatless-${it.name.replace(/[^\w-]+/g, '-')}`;
+        const steps = it.steps;
+        const label = `harness-${it.name.replace(/[^\w-]+/g, '-')}`;
         const adapter = chrome.chromeAdapter({ ...(executablePath ? { executablePath } : {}), ...(process.getuid?.() === 0 ? { args: ['--no-sandbox'] } : {}) });
         try {
           await adhoc.measureAdhoc({ url: before.url + it.page, steps, label, baseline: 'record', dir: options.janklessDir }, { adapter });
@@ -244,7 +244,7 @@ async function loadAndCollect(browser: any, url: string): Promise<string[]> {
   return [...new Set(errors.filter((e) => !/^Console error: Failed to load resource/.test(e)))];
 }
 
-async function timeInteraction(browser: any, origin: string, it: Interaction, runs: number, network: unknown): Promise<number> {
+async function timeInteraction(browser: any, origin: string, it: Journey, runs: number, network: unknown): Promise<number> {
   const times: number[] = [];
   for (let run = 0; run < runs; run++) {
     // A fresh context each run, so lazy chunks aren't already cached.
@@ -265,18 +265,12 @@ async function timeInteraction(browser: any, origin: string, it: Interaction, ru
   return times[Math.floor(times.length / 2)]!;
 }
 
-async function runStep(page: any, step: Interaction['steps'][number]) {
-  if ('click' in step) await page.click(step.click);
-  else if ('hover' in step) await page.hover(step.hover);
-  else if ('type' in step) await page.type(step.type[0], step.type[1]);
-  else if ('press' in step) await page.keyboard.press(step.press);
-  else if ('wait' in step) await new Promise((r) => setTimeout(r, step.wait));
-}
-
-function toJanklessStep(step: Interaction['steps'][number]): Record<string, unknown> {
-  if ('click' in step) return { action: 'click', selector: step.click };
-  if ('hover' in step) return { action: 'hover', selector: step.hover };
-  if ('type' in step) return { action: 'type', selector: step.type[0], text: step.type[1] };
-  if ('press' in step) return { action: 'press', key: step.press };
-  return { action: 'wait', ms: step.wait };
+async function runStep(page: any, step: Step) {
+  if (step.action === 'click') await page.click(step.selector);
+  else if (step.action === 'hover') await page.hover(step.selector);
+  else if (step.action === 'type') {
+    if (step.selector) await page.type(step.selector, step.text);
+    else await page.keyboard.type(step.text);
+  } else if (step.action === 'press') await page.keyboard.press(step.key);
+  else await new Promise((r) => setTimeout(r, step.ms));
 }

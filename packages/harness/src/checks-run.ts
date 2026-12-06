@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { findInstalledPackage } from './adapters/shared.ts';
-import type { Project } from './detect.ts';
+import { findInstalledPackage } from './packages.ts';
+import type { Project } from './project.ts';
 import { childEnv } from './env.ts';
 
 export interface CheckResult {

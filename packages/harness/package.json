@@ -1,29 +1,25 @@
 {
-  "name": "bloatless-mcp",
-  "version": "0.7.0",
-  "description": "MCP server for Bloatless: your AI agent finds what's on first load that could load later, makes the change, and verifies it.",
+  "name": "harness",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Compare two versions of a web app on any measurement, check nothing broke, and let an agent fix and verify one change at a time.",
   "type": "module",
   "license": "MIT",
   "author": "Den Odell",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/denodell/bloatless.git",
-    "directory": "packages/bloatless-mcp"
+    "directory": "packages/harness"
   },
-  "keywords": [
-    "mcp",
-    "bundle-size",
-    "performance",
-    "ai-agent"
-  ],
   "bin": {
-    "bloatless-mcp": "./dist/cli.js"
+    "harness": "./dist/cli.js"
   },
   "exports": {
     ".": {
-      "types": "./dist/server.d.ts",
-      "import": "./dist/server.js"
-    }
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist"
@@ -35,9 +31,6 @@
     "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test --experimental-strip-types \"test/**/*.test.ts\""
-  },
-  "dependencies": {
-    "bloatless": "0.7.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

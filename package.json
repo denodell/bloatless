@@ -1,13 +1,13 @@
 {
-  "name": "bloatless-monorepo",
+  "name": "performance-harness-monorepo",
   "private": true,
   "type": "module",
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build --workspaces",
-    "test": "npm test --workspaces",
+    "build": "npm run build -w harness && npm run build -w bloatless",
+    "test": "npm run build -w harness && npm test --workspaces",
     "typecheck": "npm run typecheck --workspaces"
   }
 }

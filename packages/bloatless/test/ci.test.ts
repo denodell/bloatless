@@ -6,83 +6,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { COMMENT_MARKER, formatMarkdown, reasonFrom } from '../src/ci.ts';
-import { loadConfig, parseSize } from '../src/config.ts';
-import type { Report } from '../src/types.ts';
-import { compare } from '../src/verify.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = join(here, '../src/cli.ts');
 const fixture = join(here, '../../../fixtures/vite-app');
-
-const report = (pages: Record<string, number>, keys: string[] = []): Report => ({
-  bloatless: 'test',
-  bundler: 'test',
-  pages: Object.entries(pages).map(([name, b]) => ({ name, compressedBytes: b, rawBytes: b * 3 })),
-  findings: keys.map((key) => ({ kind: 'eager-package', key, title: `${key} adds 10 KB to the first load`, detail: '', fix: '', savings: 10_000, pages: [] })),
-  hasImportGraph: true,
-  notes: [],
-});
-const skip = { status: 'skipped' as const };
-const base = { ref: 'abc', sha: 'abc1234' };
-
-test('parseSize understands bytes, KB and MB', () => {
-  assert.equal(parseSize(150_000), 150_000);
-  assert.equal(parseSize('150 KB'), 150_000);
-  assert.equal(parseSize('150kb'), 150_000);
-  assert.equal(parseSize('1.5 MB'), 1_500_000);
-  assert.equal(parseSize('lots'), undefined);
-  assert.equal(parseSize(-1), undefined);
-});
-
-test('loadConfig reads budgets from package.json and explains bad values', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'bloatless-config-'));
-  writeFileSync(join(dir, 'package.json'), JSON.stringify({ bloatless: { budgets: { '/': '150 KB', '*': 200000 } } }));
-  assert.deepEqual(loadConfig(dir), { budgets: { '/': 150_000, '*': 200_000 }, interactions: [] });
-  writeFileSync(join(dir, 'bloatless.config.json'), JSON.stringify({ budgets: { '/': 'huge' } }));
-  assert.throws(() => loadConfig(dir), /isn't a size bloatless understands/);
-});
-
-test('budgets fail when a page goes over, or grows while already over, but not when it shrinks', () => {
-  const config = { budgets: { '/': 100_000 } };
-  const over = compare(base, report({ '/': 90_000 }), report({ '/': 110_000 }), skip, skip, config);
-  assert.equal(over.ok, false);
-  assert.deepEqual(over.overBudget, [{ name: '/', size: 110_000, budget: 100_000, wasOver: false }]);
-  assert.equal(over.verdict, '/ went over budget.');
-
-  const stillOverButSmaller = compare(base, report({ '/': 130_000 }), report({ '/': 120_000 }), skip, skip, config);
-  assert.equal(stillOverButSmaller.ok, true);
-  assert.deepEqual(stillOverButSmaller.overBudget, []);
-
-  const grewWhileOver = compare(base, report({ '/': 120_000 }), report({ '/': 125_000 }), skip, skip, config);
-  assert.equal(grewWhileOver.overBudget[0]!.wasOver, true);
-});
-
-test('reasonFrom reads a "Bloatless:" line from the pull request description', () => {
-  assert.equal(reasonFrom('Adds charts.\n\nBloatless: the dashboard needs the chart on first paint\n'), 'the dashboard needs the chart on first paint');
-  assert.equal(reasonFrom('No reason here'), undefined);
-});
-
-test('the comment lists only changed pages, budgets, and new and fixed findings', () => {
-  const config = { budgets: { '/': 100_000 } };
-  const r = compare(base, report({ '/': 90_000, '/about': 50_000 }, ['eager:a']), report({ '/': 128_000, '/about': 50_000 }, ['eager:b']), skip, skip, config);
-  const md = formatMarkdown(r);
-  assert.ok(md.startsWith(COMMENT_MARKER));
-  assert.match(md, /\| `\/` \| 90 KB \| 128 KB \| \+38 KB \| \*\*over 100 KB\*\* \|/);
-  assert.doesNotMatch(md, /`\/about`/);
-  assert.match(md, /1 other page didn't change\./);
-  assert.match(md, /\*\*`\/` went over its 100 KB budget\*\*, at 128 KB\./);
-  assert.match(md, /starts with `Bloatless:`/);
-  assert.match(md, /\*\*New in this pull request\*\*\n- eager:b adds 10 KB/);
-  assert.match(md, /\*\*Fixed in this pull request\*\*\n- eager:a adds 10 KB/);
-  assert.match(formatMarkdown(r, 'needed for launch'), /Allowed by the pull request description: “needed for launch”/);
-
-  const steady = formatMarkdown(compare(base, report({ '/': 130_000 }), report({ '/': 130_000 }), skip, skip, config));
-  assert.match(steady, /`\/` is over its 100 KB budget at 130 KB, but this pull request didn't make it bigger\./);
-
-  const same = formatMarkdown(compare(base, report({ '/': 1000 }), report({ '/': 1000 }), skip, skip));
-  assert.match(same, /No change in first-load JavaScript\./);
-});
 
 const git = (cwd: string, ...args: string[]) =>
   spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });

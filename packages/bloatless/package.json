@@ -27,7 +27,8 @@
     "javascript"
   ],
   "bin": {
-    "bloatless": "./dist/cli.js"
+    "bloatless": "./dist/cli.js",
+    "bloatless-mcp": "./dist/mcp-cli.js"
   },
   "exports": {
     ".": {
@@ -43,12 +44,15 @@
     "node": ">=20.19"
   },
   "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && chmod +x dist/cli.js dist/mcp-cli.js",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test --experimental-strip-types \"test/**/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "typescript": "^5.9.0"
+  },
+  "dependencies": {
+    "harness": "0.1.0"
   }
 }

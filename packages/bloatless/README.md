@@ -96,16 +96,14 @@ It builds your last commit in a temporary git worktree, so your own files aren't
 
 ### Time an interaction
 
-A smaller bundle isn't always a faster page. When you load something lazily, the person who clicks the button that needs it has to wait for it to download. You can list the interactions people use most in `package.json`, and `verify` times each one on both builds over a throttled Fast 3G connection:
+A smaller bundle isn't always a faster page. When you load something lazily, the person who clicks the button that needs it has to wait for it to download. You can list the journeys people take most, such as opening the editor, in `package.json`, and `verify` times each one on both builds over a throttled Fast 3G connection:
 
 ```json
 {
   "bloatless": {
-    "browser": {
-      "interactions": [
-        { "page": "/", "name": "Open the editor", "steps": [{ "click": "#edit" }], "waitFor": ".editor" }
-      ]
-    }
+    "journeys": [
+      { "page": "/", "name": "Open the editor", "steps": [{ "action": "click", "selector": "#edit" }], "waitFor": ".editor" }
+    ]
   }
 }
 ```
@@ -117,23 +115,27 @@ Chrome  1 page loaded with no new errors
 Smaller, but "Open the editor" now takes 814 ms on a slow connection, up from 35 ms.
 ```
 
-A step is `{ "click": selector }`, `{ "hover": selector }`, `{ "type": [selector, text] }`, `{ "press": key }` or `{ "wait": ms }`, and `waitFor` is a selector that appears when the interaction is done. An interaction fails `verify` when it gets noticeably slower. If the trade is worth it to you, `maxMs` sets the slowest it may take, and it only fails above that. With [Jankless](https://github.com/denodell/jankless) installed, `verify` also compares how smooth each interaction is. `--no-browser` skips the browser check.
+A step is `{ "action": "click", "selector": … }`, `"hover"` with a `selector`, `"type"` with `text` and an optional `selector`, `"press"` with a `key`, or `"wait"` with `ms`, the same steps Jankless uses. `waitFor` is a selector that appears when the journey is done. A journey fails `verify` when it gets noticeably slower. If the trade is worth it to you, `maxMs` sets the slowest it may take, and it only fails above that. With [Jankless](https://github.com/denodell/jankless) installed, `verify` also compares how much jank each journey has. `--no-browser` skips the browser check.
 
 ## Let your agent fix it
 
 Bloatless doesn't change your code. Your AI agent makes each change, and `verify` checks whether it made the page smaller without breaking anything.
 
-The [bloatless-mcp](https://www.npmjs.com/package/bloatless-mcp) package is an MCP server with four tools: `analyze`, `why`, `explain`, and `verify`.
+The `bloatless-mcp` command, which comes with the `bloatless` package, is an MCP server with five tools: `check`, `explain`, `why`, `verify`, and `review`.
 
 ```json
 {
   "mcpServers": {
-    "bloatless": { "command": "npx", "args": ["-y", "bloatless-mcp"] }
+    "bloatless": { "command": "npx", "args": ["-y", "--package", "bloatless", "bloatless-mcp"] }
   }
 }
 ```
 
-The repo also has an [agent skill](https://github.com/denodell/bloatless/blob/main/skills/bloatless/SKILL.md) with the loop the agent follows. It picks the top finding, makes one change, runs `verify`, and only commits the change when `verify` passes. With Claude Code, you can copy the `skills/bloatless` folder into your project's `.claude/skills` folder.
+The repo also has an [agent skill](https://github.com/denodell/bloatless/blob/main/skills/bloatless/SKILL.md) with the loop the agent follows. It picks the top finding, makes one change and runs `verify`. Then a second agent reviews the change, and the first agent only commits it when both pass.
+
+`bloatless review 1` writes the prompt for that second agent: the finding the change set out to fix, the `verify` receipt, the change itself, and the risks to check, such as a lazy load that makes a click slower. The second agent starts with none of the first agent's context, so it judges the change by what's in the prompt.
+
+With Claude Code, you can copy the `skills/bloatless` folder into your project's `.claude/skills` folder.
 
 ## Comment on every pull request
 
@@ -194,12 +196,13 @@ bloatless [folder]             Build, measure, and list what to fix first
 bloatless why <name> [folder]  Show which imports pull a package or file into the first load
 bloatless explain <n> [folder] Show the import chains, files to change, and steps for finding n
 bloatless verify [folder]      Check your changes against your last commit: size, tests, types, and Chrome
+bloatless review [n] [folder]  Write a prompt for a second agent to review the change, against finding n
 bloatless ci [folder]          Compare a pull request with its base, as the GitHub Action does
+bloatless mcp [folder]         Start the MCP server, the same as bloatless-mcp
 
 --all          Show every finding, not just the top 3
 --json         Print machine-readable output
---sonda <path> Where Sonda writes its reports, .sonda by default
---no-cache     Build again even if nothing changed
+--no-cache     Measure again even if nothing changed
 --base <ref>   The commit verify compares against, HEAD by default
 --no-tests     Skip the tests in verify
 --no-types     Skip the type check in verify
@@ -207,7 +210,7 @@ bloatless ci [folder]          Compare a pull request with its base, as the GitH
 --comment      In ci, post or update a comment on the pull request
 ```
 
-A second run with no changes comes from a cache in `node_modules/.cache/bloatless`, so it's close to instant. If Sonda writes its reports somewhere other than `.sonda`, `"sonda": "reports/sonda"` in the `bloatless` settings, or `--sonda`, tells Bloatless where they are.
+A second run with no changes comes from a cache in `node_modules/.cache/bloatless`, so it's close to instant. If Sonda writes its reports somewhere other than `.sonda`, `"sonda": "reports/sonda"` in the `bloatless` settings tells Bloatless where they are.
 
 ## Requirements
 
