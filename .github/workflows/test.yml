@@ -26,5 +26,6 @@ jobs:
       # The end-to-end tests build this app with Vite and Sonda, and load it in Chrome with puppeteer-core.
       - run: npm ci
         working-directory: fixtures/vite-app
+      - run: google-chrome --version
       - run: npm run typecheck
       - run: npm test
