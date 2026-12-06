@@ -72,8 +72,15 @@ export function serve(dir: string): Promise<{ url: string; close: () => Promise<
       }
       file = join(root, 'index.html');
     }
+    let body: Buffer;
+    try {
+      body = readFileSync(file);
+    } catch {
+      res.writeHead(404).end();
+      return;
+    }
     res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
-    res.end(readFileSync(file));
+    res.end(body);
   });
   return new Promise((done) => {
     server.listen(0, '127.0.0.1', () => {

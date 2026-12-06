@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +22,8 @@ test('check measures with the plugin, numbers the findings and caches the result
   const cached = JSON.parse((await harness(['--json', dir])).stdout);
   assert.equal(cached.fromCache, true);
   assert.deepEqual(Object.keys(cached.results), ['weight']);
-  const saved = readdirSync(join(dir, 'node_modules/.cache/harness'));
+  const [folder] = readdirSync(join(dir, 'node_modules/.cache/harness'));
+  const saved = readdirSync(join(dir, 'node_modules/.cache/harness', folder!));
   assert.ok(saved.some((f) => f.startsWith('base-')), 'a clean checkout is saved as the reference');
 
   const nightly = await harness(['--nightly', '--no-cache', dir]);
@@ -356,4 +357,16 @@ test('a plugin that needs the running app explains how to point at the built pag
   const run = await harness([dir]);
   assert.equal(run.code, 1);
   assert.match(run.stderr, /A plugin needs the running app, but the build has no index\.html to serve\. Set app\.dir/);
+});
+
+test('apps that share a node_modules folder keep their own built pages', async () => {
+  const shared = mkdtempSync(join(tmpdir(), 'harness-shared-'));
+  const [a, b] = [makeApp(), makeApp()];
+  for (const dir of [a, b]) symlinkSync(shared, join(dir, 'node_modules'), 'dir');
+  setApp(a, `${APP}delay 111\n`);
+  setApp(b, `${APP}delay 222\n`);
+  const site = async (dir: string) => readFileSync(join(JSON.parse((await harness(['--json', dir])).stdout).site, 'index.html'), 'utf8');
+  assert.match(await site(a), /111/);
+  assert.match(await site(b), /222/);
+  assert.match(await site(a), /111/, "measuring b didn't overwrite the pages measured for a");
 });

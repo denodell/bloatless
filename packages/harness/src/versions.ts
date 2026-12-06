@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Brand } from './brand.ts';
 import type { HarnessConfig } from './config.ts';
 import type { MeasureContext, Measurement, MeasurementPlugin } from './contract.ts';
@@ -33,8 +33,9 @@ export interface MeasureOptions {
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', '.nuxt', '.output', '.svelte-kit', 'coverage', '.cache', '.turbo', '.vite', '.sonda']);
 const SITE_DIRS = ['dist', 'build', 'out', '.output/public', 'dist/browser', 'build/client'];
 
+/** One folder per project, so projects that share a node_modules folder never overwrite or prune each other's results. */
 export function cacheDir(root: string, brand: Brand): string {
-  return join(root, 'node_modules', '.cache', brand.command);
+  return join(root, 'node_modules', '.cache', brand.command, createHash('sha256').update(resolve(root)).digest('hex').slice(0, 12));
 }
 
 export function quickPlugins(config: HarnessConfig, nightly = false): MeasurementPlugin[] {
@@ -187,7 +188,8 @@ export async function measureCurrent(root: string, options: MeasureOptions): Pro
       const cached: VersionMeasurement = JSON.parse(readFileSync(file, 'utf8'));
       if (!cached.site || existsSync(cached.site)) return { ...cached, fromCache: true };
     }
-    const result = await measureIn(project, options, plugins, 'candidate', join(cache, 'artifacts', key), join(cache, 'site-current'));
+    // A copy per fingerprint, so a cached result never points at pages built from other code.
+    const result = await measureIn(project, options, plugins, 'candidate', join(cache, 'artifacts', key), join(cache, 'artifacts', key, 'site'));
     mkdirSync(cache, { recursive: true });
     writeFileSync(file, JSON.stringify(result));
     // A clean checkout doubles as the reference for this commit.
@@ -266,7 +268,7 @@ export async function measureCommit(root: string, sha: string, options: MeasureO
 /** Keep the three most recent reference sites. */
 function pruneOld(cache: string) {
   const old = readdirSync(cache)
-    .filter((n) => n.startsWith('site-') && n !== 'site-current')
+    .filter((n) => n.startsWith('site-'))
     .map((n) => join(cache, n))
     .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
     .slice(3);

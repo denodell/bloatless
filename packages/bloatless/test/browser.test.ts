@@ -30,6 +30,7 @@ test('verify in Chrome: a lazy load that slows a click, and new page errors, bot
   // Making the editor lazy shrinks the page, but the click now waits for a download.
   writeFileSync(join(dir, 'src/settings.js'), "export async function openSettings(el) {\n  const { preview } = await import('./editor.js');\n  el.innerHTML = preview('# Settings');\n}\n");
   const lazy = run();
+  assert.ok(lazy.stdout, lazy.stderr);
   const r = JSON.parse(lazy.stdout);
   assert.equal(lazy.status, 1, `${lazy.stderr}\n${JSON.stringify(r.browser)}`);
   assert.ok(r.metrics.some((m: any) => m.better));
