@@ -8,6 +8,6 @@
   "scripts": {
     "build": "npm run build -w harness && npm run build -w bloatless",
     "test": "npm run build -w harness && npm test --workspaces",
-    "typecheck": "npm run typecheck --workspaces"
+    "typecheck": "npm run build -w harness && npm run typecheck --workspaces"
   }
 }

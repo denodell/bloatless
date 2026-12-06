@@ -1,0 +1,30 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    name: Node ${{ matrix.node }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            fixtures/vite-app/package-lock.json
+      - run: npm ci
+      # The end-to-end tests build this app with Vite and Sonda, and load it in Chrome with puppeteer-core.
+      - run: npm ci
+        working-directory: fixtures/vite-app
+      - run: npm run typecheck
+      - run: npm test
