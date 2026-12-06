@@ -1,10 +1,10 @@
 /**
- * Blank out comments, and optionally string contents, keeping every other
- * character in place. Codemods search the masked copy, so a match inside a
- * comment or a string is never edited, and positions still line up with the
- * original source.
+ * Blank out comments, keeping every other character in place, so an import
+ * inside a comment isn't read as a real one and positions still line up with
+ * the original source. Strings, template literals and regular expressions are
+ * skipped over, so a "//" inside one isn't taken for a comment.
  */
-export function mask(source: string, options: { strings: boolean }): string {
+export function mask(source: string): string {
   const out = source.split('');
   const blank = (from: number, to: number) => {
     for (let i = from; i < to; i++) if (out[i] !== '\n') out[i] = ' ';
@@ -20,7 +20,6 @@ export function mask(source: string, options: { strings: boolean }): string {
 
   const scanTemplate = () => {
     // i is just past a backtick, or just past the } that ends an expression.
-    const start = i;
     while (i < source.length) {
       const c = source[i];
       if (c === '\\') {
@@ -28,13 +27,11 @@ export function mask(source: string, options: { strings: boolean }): string {
         continue;
       }
       if (c === '`') {
-        if (options.strings) blank(start, i);
         i++;
         lastSignificant = '`';
         return;
       }
       if (c === '$' && source[i + 1] === '{') {
-        if (options.strings) blank(start, i);
         templateDepth.push(braceDepth);
         braceDepth++;
         i += 2;
@@ -43,7 +40,6 @@ export function mask(source: string, options: { strings: boolean }): string {
       }
       i++;
     }
-    if (options.strings) blank(start, i);
   };
 
   while (i < source.length) {
@@ -64,11 +60,9 @@ export function mask(source: string, options: { strings: boolean }): string {
       continue;
     }
     if (c === '"' || c === "'") {
-      const start = i;
       i++;
       while (i < source.length && source[i] !== c && source[i] !== '\n') i += source[i] === '\\' ? 2 : 1;
       i++;
-      if (options.strings) blank(start + 1, i - 1);
       lastSignificant = c;
       continue;
     }
@@ -78,7 +72,6 @@ export function mask(source: string, options: { strings: boolean }): string {
       continue;
     }
     if (c === '/' && regexCanStart()) {
-      const start = i;
       i++;
       let inClass = false;
       while (i < source.length && source[i] !== '\n') {
@@ -94,7 +87,6 @@ export function mask(source: string, options: { strings: boolean }): string {
       }
       i++;
       while (i < source.length && /[a-z]/i.test(source[i]!)) i++;
-      if (options.strings) blank(start + 1, i);
       lastSignificant = '/';
       continue;
     }

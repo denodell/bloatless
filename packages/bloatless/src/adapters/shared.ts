@@ -1,6 +1,5 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { brotliCompressSync, constants } from 'node:zlib';
 import type { ChunkNode, ModuleNode, PackageRef } from '../types.ts';
 
@@ -103,32 +102,6 @@ export function findInlineData(code: string): NonNullable<ChunkNode['inlineData'
     out.push({ mime: m[1]!, rawBytes: raw.length, compressedBytes: brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length });
   }
   return out;
-}
-
-export function findInstalledPackage(root: string, name: string): string | undefined {
-  let dir = resolve(root);
-  for (;;) {
-    const candidate = join(dir, 'node_modules', name, 'package.json');
-    if (existsSync(candidate)) return dirname(candidate);
-    const parent = dirname(dir);
-    if (parent === dir) return undefined;
-    dir = parent;
-  }
-}
-
-function pickEntry(exp: unknown): string | undefined {
-  if (typeof exp === 'string') return exp;
-  if (!exp || typeof exp !== 'object') return undefined;
-  const obj = exp as Record<string, unknown>;
-  const dot = '.' in obj ? obj['.'] : obj;
-  if (typeof dot === 'string') return dot;
-  if (!dot || typeof dot !== 'object') return undefined;
-  for (const cond of ['node', 'import', 'module', 'default', 'require']) {
-    const v = (dot as Record<string, unknown>)[cond];
-    const picked = typeof v === 'string' ? v : pickEntry(v);
-    if (picked) return picked;
-  }
-  return undefined;
 }
 
 export function isFile(p: string): boolean {

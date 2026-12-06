@@ -5,12 +5,6 @@ export function kb(bytes: number): string {
   return k < 10 ? `${k.toFixed(1)} KB` : `${Math.round(k)} KB`;
 }
 
-/** Show a module id the short way people recognize: a package name, or a source path. */
-export function label(id: string, packageName?: string): string {
-  if (packageName) return packageName;
-  return id;
-}
-
 export function list(items: string[], max = 3): string {
   const shown = items.slice(0, max);
   const more = items.length - shown.length;

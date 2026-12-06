@@ -27,7 +27,7 @@ export function addImportsFromSource(root: string, moduleIds: string[], imports:
     if (from.includes('node_modules/') || !SOURCE.test(from)) continue;
     const file = join(root, from);
     if (!existsSync(file)) continue;
-    const code = mask(readFileSync(file, 'utf8'), { strings: false });
+    const code = mask(readFileSync(file, 'utf8'));
     for (const m of code.matchAll(IMPORT)) {
       const spec = m[2] ?? m[4] ?? m[6]!;
       const dynamic = m[4] !== undefined;

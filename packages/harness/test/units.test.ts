@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { HARNESS } from '../src/brand.ts';
-import { parseTestCounts } from '../src/checks-run.ts';
-import { loadConfig, parseJourneys } from '../src/config.ts';
+import { parseTestCounts, runTests, runTypes } from '../src/checks-run.ts';
+import { defineConfig, loadConfig, parseJourneys } from '../src/config.ts';
 import { help, parseArgs } from '../src/main.ts';
 import { detectProject } from '../src/project.ts';
 import { formatDelta, formatValue, median, parseSize } from '../src/units.ts';
+import { findSite, runBuild } from '../src/versions.ts';
 
 test('parseSize understands bytes, KB and MB', () => {
   assert.equal(parseSize(150000), 150000);
@@ -22,6 +23,9 @@ test('values print in their own units', () => {
   assert.equal(formatValue(57_000, 'bytes'), '57 KB');
   assert.equal(formatValue(812.4, 'ms'), '812 ms');
   assert.equal(formatValue(0.1234, 'score'), '0.123');
+  assert.equal(formatValue(12.34, '%'), '12.3%');
+  assert.equal(formatValue(1.234, 'count/pass'), '1.23/pass');
+  assert.equal(formatValue(41.6, 'count'), '42');
   assert.equal(formatDelta(-3000, 'bytes'), '-3.0 KB');
   assert.equal(median([5, 1, 3]), 3);
   assert.equal(median([1, 2, 3, 4]), 2.5);
@@ -68,4 +72,34 @@ test('parseArgs handles commands, targets, folders and flags', () => {
   assert.throws(() => parseArgs(['fix', '1'], runtime), /fix was removed/);
   assert.throws(() => parseArgs(['--wat'], runtime), /Unknown option --wat/);
   assert.match(help(runtime), /harness why <name>/);
+});
+
+test('the type check uses a typecheck script, or tsc when there is a tsconfig.json, and says why it skipped', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-types-'));
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'app', scripts: { test: 'echo "Error: no test specified" && exit 1' } }));
+  assert.deepEqual(runTests(detectProject(dir)), { status: 'skipped', note: 'No "test" script in package.json.' });
+  assert.deepEqual(runTypes(detectProject(dir)), { status: 'skipped', note: 'No tsconfig.json.' });
+  writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, noEmit: true }, include: ['*.ts'] }));
+  assert.deepEqual(runTypes(detectProject(dir)), { status: 'skipped', note: "TypeScript isn't installed." });
+  mkdirSync(join(dir, 'node_modules'));
+  symlinkSync(join(import.meta.dirname, '../../../node_modules/typescript'), join(dir, 'node_modules/typescript'), 'dir');
+  writeFileSync(join(dir, 'a.ts'), 'export const n: number = 1;\n');
+  assert.deepEqual(runTypes(detectProject(dir)), { status: 'passed', command: 'tsc --noEmit' });
+  writeFileSync(join(dir, 'a.ts'), 'export const n: number = "one";\n');
+  const failed = runTypes(detectProject(dir));
+  assert.equal(failed.status, 'failed');
+  assert.match(failed.note!, /TS2322/);
+});
+
+test('a build needs a command, and the built pages are found or configured', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-build-'));
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'app' }));
+  const config = { app: {}, reference: 'fresh' as const, journeys: [], plugins: [] };
+  assert.throws(() => runBuild(detectProject(dir), config), /No "build" script in package\.json, and no app\.build in the config/);
+  mkdirSync(join(dir, 'public'));
+  writeFileSync(join(dir, 'public/index.html'), '');
+  assert.equal(findSite(detectProject(dir), { ...config, app: { dir: 'public' } }, 0), join(dir, 'public'));
+  assert.equal(findSite(detectProject(dir), { ...config, app: { dir: 'missing' } }, 0), undefined);
+  assert.equal(findSite(detectProject(dir), config, 0), undefined);
+  assert.equal(defineConfig(config), config);
 });

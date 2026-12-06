@@ -81,16 +81,3 @@ function directImporters(map: ModuleMap, f: Finding): string[] {
   }
   return [...out].sort();
 }
-
-export function formatExplanation(x: Explanation): string {
-  const lines = [`Finding ${x.number}: ${x.finding.title}`, '', x.finding.detail, ''];
-  if (x.chains?.pages.length) {
-    lines.push('How it gets in:');
-    for (const p of x.chains.pages) lines.push(`  ${p.page}: ${p.chain.join(' -> ')}`);
-    lines.push('');
-  }
-  lines.push('Steps:');
-  x.steps.forEach((s, i) => lines.push(`  ${i + 1}. ${s}`));
-  if (x.finding.url) lines.push('', `More: ${x.finding.url}`);
-  return lines.join('\n');
-}

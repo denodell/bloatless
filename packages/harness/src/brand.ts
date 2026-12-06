@@ -25,7 +25,3 @@ export const HARNESS: Brand = {
 export function commentMarker(brand: Brand): string {
   return `<!-- ${brand.command} -->`;
 }
-
-export function cacheName(brand: Brand): string {
-  return brand.command;
-}
