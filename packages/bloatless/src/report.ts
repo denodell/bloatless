@@ -13,7 +13,10 @@ export interface TerminalOptions {
   budgets?: Record<string, number>;
 }
 
-const BUNDLER_NAMES: Record<string, string> = { vite: 'Vite', webpack: 'webpack', rspack: 'Rspack', rsbuild: 'Rsbuild', esbuild: 'esbuild', 'source maps': 'source maps' };
+const BUNDLER_NAMES: Record<string, string> = {
+  vite: 'Vite', webpack: 'webpack', rspack: 'Rspack', rollup: 'Rollup', rolldown: 'Rolldown', esbuild: 'esbuild',
+  next: 'Next.js', nuxt: 'Nuxt', astro: 'Astro', sveltekit: 'SvelteKit', angular: 'Angular',
+};
 
 export function formatTerminal(report: Report, options: TerminalOptions = {}): string {
   const width = Math.max(60, Math.min(options.width ?? 80, 100));

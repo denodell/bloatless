@@ -1,7 +1,7 @@
 {
   "name": "bloatless",
-  "version": "0.6.0",
-  "description": "Find what makes your JavaScript heavy, in plain words, sorted by how much you'd save. Works with any bundler.",
+  "version": "0.7.0",
+  "description": "Compare two versions of your app's JavaScript, and check that a change made your pages lighter without breaking anything. Measures with Sonda.",
   "type": "module",
   "license": "MIT",
   "author": "Den Odell",
@@ -17,6 +17,13 @@
     "vite",
     "webpack",
     "rollup",
+    "rspack",
+    "esbuild",
+    "angular",
+    "nextjs",
+    "nuxt",
+    "astro",
+    "sonda",
     "javascript"
   ],
   "bin": {
@@ -36,12 +43,9 @@
     "node": ">=20.19"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test --experimental-strip-types \"test/**/*.test.ts\""
-  },
-  "dependencies": {
-    "module-replacements": "^3.5.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

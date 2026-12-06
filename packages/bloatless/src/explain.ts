@@ -34,7 +34,7 @@ export function explain(map: ModuleMap, report: Report, ref: string | number): E
   const importers = target ? directImporters(map, finding) : [];
   const files = importers.length ? importers.join(', ') : 'the files that import it';
 
-  let steps: string[];
+  let steps: string[] = [];
   switch (finding.kind) {
     case 'eager-package': {
       steps = [
@@ -55,23 +55,6 @@ export function explain(map: ModuleMap, report: Report, ref: string | number): E
         'Change it to import() where the code is used, or move the small part it needs into its own module so the rest can stay lazy.',
       ];
       break;
-    case 'replaceable':
-    case 'commonjs':
-      steps = [
-        `${finding.fix.split(' Or, if')[0]}`,
-        `Update each place that imports ${finding.package}: ${files}.`,
-        `If nothing imports ${finding.package} any more, remove it from package.json and reinstall.`,
-      ];
-      break;
-    case 'duplicate':
-      steps = [
-        `Run "${finding.hint}" to see which packages depend on each version.`,
-        finding.fix,
-        `Reinstall, then check that only one copy of ${finding.package} is left.`,
-      ];
-      break;
-    default:
-      steps = [finding.fix];
   }
   steps.push('Run bloatless verify to confirm the page got smaller and the tests and type check still pass.');
 

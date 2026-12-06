@@ -14,7 +14,7 @@ inputs:
     default: 'true'
   version:
     description: The bloatless version to run.
-    default: 0.6.0
+    default: 0.7.0
   github-token:
     description: Token used to post the comment. Needs pull-requests write permission.
     default: ${{ github.token }}

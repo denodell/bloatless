@@ -4,8 +4,8 @@ import { join } from 'node:path';
 export interface Config {
   /** Compressed first-load bytes allowed per page. "*" applies to pages without their own budget. */
   budgets: Record<string, number>;
-  /** For esbuild: where the build writes its metafile, relative to the project. */
-  metafile?: string;
+  /** Where Sonda writes its JSON reports, relative to the project. */
+  sonda?: string;
   /** Interactions verify times in Chrome, before and after a change. */
   interactions: Interaction[];
 }
@@ -43,9 +43,9 @@ export function loadConfig(root: string): Config {
     if (bytes === undefined) throw new Error(`The budget for "${page}" isn't a size bloatless understands: ${JSON.stringify(value)}. Use a number of bytes or a string like "150 KB".`);
     budgets[page] = bytes;
   }
-  const metafile = typeof raw?.metafile === 'string' ? raw.metafile : undefined;
+  const sonda = typeof raw?.sonda === 'string' ? raw.sonda : undefined;
   const interactions = parseInteractions(raw?.browser?.interactions);
-  return metafile ? { budgets, metafile, interactions } : { budgets, interactions };
+  return { budgets, interactions, ...(sonda ? { sonda } : {}) };
 }
 
 function parseInteractions(value: unknown): Interaction[] {

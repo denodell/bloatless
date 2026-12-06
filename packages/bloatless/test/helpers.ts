@@ -1,7 +1,7 @@
 import type { ChunkNode, ModuleMap, ModuleNode, PackageRef } from '../src/types.ts';
 
 export function pkg(name: string, version = '1.0.0', extra: Partial<PackageRef> = {}): PackageRef {
-  return { name, version, dir: `node_modules/${name}`, commonjsOnly: false, ...extra };
+  return { name, version, dir: `node_modules/${name}`, ...extra };
 }
 
 /**

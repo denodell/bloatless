@@ -69,7 +69,7 @@ const git = (cwd: string, ...args: string[]) =>
 
 test('verify end to end: a fix is smaller, a broken test fails, node_modules survives', { skip: !existsSync(join(fixture, 'node_modules')) && 'fixture not installed' }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'bloatless-verify-'));
-  for (const f of ['index.html', 'package.json', 'package-lock.json', 'src']) cpSync(join(fixture, f), join(dir, f), { recursive: true });
+  for (const f of ['index.html', 'package.json', 'package-lock.json', 'vite.config.js', 'src']) cpSync(join(fixture, f), join(dir, f), { recursive: true });
   symlinkSync(join(fixture, 'node_modules'), join(dir, 'node_modules'), 'dir');
   writeFileSync(join(dir, '.gitignore'), 'node_modules\n');
   git(dir, 'init', '-q');

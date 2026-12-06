@@ -16,8 +16,9 @@ test('parseArgs handles commands, folders and flags', () => {
   assert.deepEqual(parseArgs(['why', 'chart.js', 'app', '--json']), {
     command: 'why', target: 'chart.js', folder: 'app', all: false, json: true, noCache: false,
   });
-  assert.equal((parseArgs(['--dir', 'dist']) as any).dir, 'dist');
-  assert.equal((parseArgs(['--dir=build']) as any).dir, 'build');
+  assert.equal((parseArgs(['--sonda', 'reports']) as any).sonda, 'reports');
+  assert.equal((parseArgs(['--sonda=reports']) as any).sonda, 'reports');
+  assert.throws(() => parseArgs(['fix', '1']), /removed in 0\.7/);
   assert.equal(parseArgs(['--help']), 'help');
   assert.throws(() => parseArgs(['--nope']), /Unknown option --nope/);
   assert.throws(() => parseArgs(['why']), /Tell me what to look for/);
@@ -57,10 +58,10 @@ test('the terminal report shows sizes, top findings and a next step', () => {
   assert.match(formatTerminal(report, { all: true }), /pkg4 adds/);
 });
 
-for (const app of ['vite-app', 'webpack-app']) {
-  const dir = join(fixtures, app);
+{
+  const dir = join(fixtures, 'vite-app');
   const installed = existsSync(join(dir, 'node_modules'));
-  test(`end to end on the ${app} fixture`, { skip: !installed && 'run npm install in fixtures/' + app }, () => {
+  test('end to end on the Vite fixture, through Sonda', { skip: !installed && 'run npm install in fixtures/vite-app' }, () => {
     const res = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', cli, '--json', '--no-cache', dir], {
       encoding: 'utf8',
       timeout: 120_000,
@@ -68,7 +69,8 @@ for (const app of ['vite-app', 'webpack-app']) {
     assert.equal(res.status, 0, res.stderr);
     const report: Report = JSON.parse(res.stdout);
     const kinds = new Set(report.findings.map((f) => f.kind));
-    for (const k of ['eager-package', 'defeated-lazy', 'commonjs', 'replaceable', 'duplicate'] as const) {
+    assert.equal(report.bundler, 'vite');
+    for (const k of ['eager-package', 'defeated-lazy'] as const) {
       assert.ok(kinds.has(k), `expected a ${k} finding, got ${[...kinds].join(', ')}`);
     }
     const chart = report.findings.find((f) => f.package === 'chart.js')!;

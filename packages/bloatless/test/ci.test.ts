@@ -90,7 +90,7 @@ const git = (cwd: string, ...args: string[]) =>
 test('ci end to end: a pull request over budget fails and its comment is posted, then updated', { skip: !existsSync(join(fixture, 'node_modules')) && 'fixture not installed' }, async () => {
   // A repo whose base commit fits the budget and whose pull request adds chart.js back to a lighter page.
   const dir = mkdtempSync(join(tmpdir(), 'bloatless-ci-'));
-  for (const f of ['index.html', 'package-lock.json', 'src']) cpSync(join(fixture, f), join(dir, f), { recursive: true });
+  for (const f of ['index.html', 'package-lock.json', 'vite.config.js', 'src']) cpSync(join(fixture, f), join(dir, f), { recursive: true });
   symlinkSync(join(fixture, 'node_modules'), join(dir, 'node_modules'), 'dir');
   const pkg = JSON.parse(readFileSync(join(fixture, 'package.json'), 'utf8'));
   pkg.bloatless = { budgets: { '/': '120 KB' } };

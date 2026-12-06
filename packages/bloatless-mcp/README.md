@@ -1,10 +1,10 @@
 # bloatless-mcp
 
-An MCP server for [Bloatless](https://github.com/denodell/bloatless). Your AI agent can use it to find what's making your JavaScript heavy, fix one problem at a time, and check that each fix made the page smaller without breaking anything.
+An MCP server for [Bloatless](https://github.com/denodell/bloatless). Your AI agent can use it to find what's on each page's first load that could load later, make one change at a time, and check that each change made the page smaller without breaking anything.
 
 ## Setup
 
-Add it to your agent's MCP config. The server runs in the folder your agent starts it in, which should be the project folder with your `package.json`:
+Bloatless measures builds with [Sonda](https://sonda.dev), so your project needs Sonda set up first, as the [Bloatless README](https://github.com/denodell/bloatless#set-up) describes. Then you add the server to your agent's MCP config. The server runs in the folder your agent starts it in, which should be the project folder with your `package.json`:
 
 ```json
 {
@@ -27,20 +27,19 @@ claude mcp add bloatless -- npx -y bloatless-mcp
 | `analyze` | Builds the app and lists the findings, biggest saving first. |
 | `why` | Shows the chain of imports that brings a package or file into the first load. |
 | `explain` | Gives everything needed to fix one finding: the import chains, the files to change, and the steps. |
-| `fix` | Shows the automatic fix for a finding, when there is one. With `apply: true` it makes the change, verifies it, and undoes it if it didn't help. |
-| `verify` | Compares your working tree with your last commit: size per page, findings fixed and added, and whether the tests and type check pass. |
+| `verify` | Compares your working tree with your last commit: size per page, findings fixed and added, whether the tests and type check pass, and new errors or slower interactions in Chrome. |
 
 Each tool takes an optional `folder` if the project isn't the folder the server started in.
 
 ## How an agent uses it
 
-You might ask your agent to "make the home page lighter". It calls `analyze` and picks the top finding, then calls `fix`. If there's an automatic fix, the agent applies it, and the server verifies it and keeps it only if it helped. If the finding needs judgment, such as lazy loading a chart, `fix` gives the agent the steps, and the agent edits the code and calls `verify`. When `verify` reports `ok: true`, the change is smaller and the tests still pass, so the agent can commit it.
+You might ask your agent to "make the home page lighter". It calls `analyze`, picks the top finding, and calls `explain` for the steps. The agent edits the code, then calls `verify`. When `verify` reports `ok: true`, the page is smaller and the tests still pass, so the agent can commit the change. When it doesn't, the agent undoes the change and tries something else.
 
 The server tells the agent to fix one finding per commit, so each change can be checked on its own.
 
 ## Requirements
 
-Node.js 20.19 or later, and your project's dependencies installed.
+Node.js 20.19 or later, Sonda with its JSON report enabled, and your project's dependencies installed.
 
 ## License
 

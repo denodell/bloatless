@@ -1,17 +1,12 @@
-/**
- * The module map: one shape for every bundler. Adapters produce it, and
- * everything else (checks, `why`, reports) only ever reads it.
- */
+/** The module map, made from a Sonda report. Everything else only reads it. */
 
 export interface PackageRef {
   /** Package name from its package.json, e.g. "lodash" or "@scope/pkg". */
   name: string;
   /** Version from its package.json, or "unknown" if it couldn't be read. */
   version: string;
-  /** Install folder relative to the project root. Two dirs with one name = a duplicate. */
+  /** Install folder relative to the project root. */
   dir: string;
-  /** True when the package only ships CommonJS, so bundlers can't trim it. */
-  commonjsOnly: boolean;
 }
 
 export interface ModuleNode {
@@ -58,32 +53,16 @@ export interface ModuleMap {
   imports: ImportEdge[];
   chunks: ChunkNode[];
   entries: EntryNode[];
-  /** False for the source-map fallback, which knows sizes but not who imports what. */
   hasImportGraph: boolean;
   /** Things the user should know about how the map was made. */
   notes: string[];
-  /**
-   * Modules the bundler kept even though none of their exports are used,
-   * because it couldn't prove they're safe to drop. Only Rollup-based builds report this.
-   */
-  keptWithoutExports?: string[];
   /** Where the built files are, for the browser check. */
   outDir?: string;
   /** The fingerprint of the source the build in outDir came from. */
   buildKey?: string;
 }
 
-export type FindingKind =
-  | 'eager-package'
-  | 'defeated-lazy'
-  | 'replaceable'
-  | 'commonjs'
-  | 'duplicate'
-  | 'polyfills'
-  | 'locales'
-  | 'dev-build'
-  | 'side-effects'
-  | 'inline-assets';
+export type FindingKind = 'eager-package' | 'defeated-lazy';
 
 export interface Finding {
   kind: FindingKind;
@@ -91,7 +70,7 @@ export interface Finding {
   key: string;
   /** One line, plain words. */
   title: string;
-  /** A sentence or two on why it matters. */
+  /** A sentence or two on the cause. */
   detail: string;
   /** What to do about it. */
   fix: string;

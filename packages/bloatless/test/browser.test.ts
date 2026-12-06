@@ -30,7 +30,7 @@ const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-c', 'user.na
 
 test('verify in Chrome: a lazy load that slows a click, and new page errors, both fail', { skip: !hasBrowser && 'puppeteer-core or Chrome not installed' }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'bloatless-browser-'));
-  for (const f of ['index.html', 'package-lock.json', 'src']) cpSync(join(fixture, f), join(dir, f), { recursive: true });
+  for (const f of ['index.html', 'package-lock.json', 'vite.config.js', 'src']) cpSync(join(fixture, f), join(dir, f), { recursive: true });
   symlinkSync(join(fixture, 'node_modules'), join(dir, 'node_modules'), 'dir');
   const pkg = JSON.parse(readFileSync(join(fixture, 'package.json'), 'utf8'));
   pkg.bloatless = { browser: { interactions: [{ page: '/', name: 'Open the editor', steps: [{ click: '#edit' }], waitFor: '#app h1' }] } };

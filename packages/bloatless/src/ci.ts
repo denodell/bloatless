@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
-import { analyze, directDepsOf } from './analyze.ts';
+import { analyze } from './analyze.ts';
 import { budgetFor, loadConfig } from './config.ts';
 import { detectProject } from './detect.ts';
 import { childEnv } from './env.ts';
@@ -77,7 +77,7 @@ export async function runCi(dir: string, options: CiOptions = {}): Promise<CiRes
   } else {
     // Not a pull request: report sizes and budgets for this commit.
     const { map } = await buildModuleMap(project.root, { onStatus: status });
-    const report = analyze(map, { packageManager: project.packageManager, directDeps: directDepsOf(project.root) });
+    const report = analyze(map);
     const config = loadConfig(project.root);
     const rows = report.pages.map((p) => {
       const budget = budgetFor(config, p.name);

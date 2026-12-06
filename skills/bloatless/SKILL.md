@@ -1,28 +1,29 @@
 ---
 name: bloatless
-description: Reduce a web app's JavaScript bundle size with Bloatless. Use when asked to make pages lighter or faster to load, cut bundle size, find heavy dependencies, or fix a Bloatless finding.
+description: Make a web app's pages lighter with Bloatless, one verified change at a time. Use when asked to cut bundle size, make pages load faster, find what's on first load that doesn't need to be, or fix a Bloatless finding.
 ---
 
-# Reducing bundle size with Bloatless
+# Making pages lighter with Bloatless
 
-Bloatless measures the JavaScript each page downloads on first load, lists what makes it heavy, and checks every change. Use its MCP tools (`analyze`, `why`, `explain`, `fix`, `verify`) when they're available, and the `npx bloatless` CLI otherwise. The CLI commands have the same names, and `--json` gives machine-readable output.
+Bloatless reads the app's Sonda report, lists what's on each page's first load that could load later, and compares two versions of the app so you can prove a change helped. You make the changes. Use its MCP tools (`analyze`, `why`, `explain`, `verify`) when they're available, and the `npx bloatless` CLI otherwise. The CLI commands have the same names, and `--json` gives machine-readable output.
+
+If Bloatless says Sonda isn't set up, follow the setup steps in its error message before anything else, and commit that change on its own.
 
 ## The loop
 
-1. Make sure the working tree is clean. Commit or stash first, so each fix is measured and undone on its own.
+1. Make sure the working tree is clean. Commit or stash first, so each change is measured on its own.
 2. Run `analyze`. Findings come biggest saving first.
-3. Take the top finding that's on first load and call `fix` with its number.
-   - If `fix` returns a codemod or a command, call it again with `apply: true` (CLI: `bloatless fix <n> --yes`). It applies the change, verifies it, and undoes it if the page didn't get smaller or a check failed.
-   - If `fix` returns steps, the finding needs judgment. Follow the steps, using `why` and `explain` to find the import to change. Then run `verify`.
-4. Keep a change only when `verify` reports `ok: true` and `smaller: true`. Otherwise undo it and try a different approach, or move to the next finding.
-5. Commit each kept fix on its own, with the verify receipt's numbers in the commit message.
-6. Run `analyze` again before the next fix. Fixing one finding can change the others.
+3. Take the top finding that's on first load and run `explain` with its number. It gives the import chains, the files to change and the steps. Use `why` when you need to trace a package or file further.
+4. Make the change.
+5. Run `verify`. Keep the change only when it reports `ok: true` and `smaller: true`. Otherwise undo it with `git checkout -- .` and try a different approach, or move to the next finding.
+6. Commit each kept change on its own, with the verify receipt's numbers in the commit message.
+7. Run `analyze` again before the next change. Fixing one finding can change the others.
 
 ## Rules
 
-- One finding per commit. Don't batch fixes, or verify can't tell which one helped or broke something.
+- One finding per commit. Don't batch changes, or verify can't tell which one helped or broke something.
 - Never claim a saving that `verify` didn't measure. The savings in `analyze` are estimates.
 - Don't lazy-load code the first screen needs to render. If a package is used during the first render, leave it, or make the first render not need it.
 - When loading something lazily, put the `import()` where the code is first needed, such as a click handler or a route, and keep loading states and errors handled.
+- If `verify` reports an interaction got slower, the lazy load is costing users time. Preload it earlier, or leave it on first load and tell the person about the trade.
 - If the tests or type check fail after a change, fix the change or undo it. Don't change the tests to make them pass.
-- When a duplicate package spans major versions, explain the options to the person instead of forcing one version.

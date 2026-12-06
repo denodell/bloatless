@@ -3,7 +3,6 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { brotliCompressSync, constants } from 'node:zlib';
 import type { ChunkNode, ModuleNode, PackageRef } from '../types.ts';
-import { bytesPerSource } from './vlq.ts';
 
 const realNodeModules = new Map<string, string | undefined>();
 
@@ -62,7 +61,6 @@ export function packageFor(id: string, root: string): PackageRef | undefined {
     name: nameParts.join('/'),
     version: 'unknown',
     dir,
-    commonjsOnly: false,
   };
   const pkgPath = resolve(root, dir, 'package.json');
   if (existsSync(pkgPath)) {
@@ -72,7 +70,6 @@ export function packageFor(id: string, root: string): PackageRef | undefined {
         name: typeof pkg.name === 'string' ? pkg.name : ref.name,
         version: typeof pkg.version === 'string' ? pkg.version : 'unknown',
         dir,
-        commonjsOnly: isCommonJsOnly(pkg),
       };
     } catch {
       // Keep the name from the path.
@@ -80,29 +77,6 @@ export function packageFor(id: string, root: string): PackageRef | undefined {
   }
   packageCache.set(dir + '|' + root, ref);
   return ref;
-}
-
-/** A package is CommonJS-only when nothing in its package.json points at an ES module build. */
-export function isCommonJsOnly(pkg: Record<string, unknown>): boolean {
-  if (pkg.type === 'module') return false;
-  if (typeof pkg.module === 'string') return false;
-  if (typeof pkg['jsnext:main'] === 'string') return false;
-  if (pkg.exports !== undefined && hasImportCondition(pkg.exports)) return false;
-  const main = typeof pkg.main === 'string' ? pkg.main : 'index.js';
-  if (main.endsWith('.mjs')) return false;
-  return true;
-}
-
-function hasImportCondition(exp: unknown): boolean {
-  if (typeof exp === 'string') return exp.endsWith('.mjs');
-  if (Array.isArray(exp)) return exp.some(hasImportCondition);
-  if (exp && typeof exp === 'object') {
-    for (const [k, v] of Object.entries(exp)) {
-      if (k === 'import' || k === 'module') return true;
-      if (hasImportCondition(v)) return true;
-    }
-  }
-  return false;
 }
 
 export function moduleNode(id: string, root: string): ModuleNode {
@@ -122,13 +96,6 @@ export function measureFile(path: string): { rawBytes: number; compressedBytes: 
   return { rawBytes: buf.length, compressedBytes: compressed.length };
 }
 
-export function chunkFromFile(outDir: string, file: string, moduleBytes: Record<string, number>): ChunkNode {
-  const sizes = measureFile(join(outDir, file));
-  const inlineData = findInlineData(readFileSync(join(outDir, file), 'utf8'));
-  return { file, moduleBytes, ...sizes, ...(inlineData.length ? { inlineData } : {}) };
-}
-
-/** Images, fonts and other files inlined as base64 data: URLs, 750 bytes or more. */
 export function findInlineData(code: string): NonNullable<ChunkNode['inlineData']> {
   const out: NonNullable<ChunkNode['inlineData']> = [];
   for (const m of code.matchAll(/data:([\w.+-]+\/[\w.+-]+)(?:;[\w=.-]+)*;base64,([A-Za-z0-9+/]{1000,}={0,2})/g)) {
@@ -138,55 +105,6 @@ export function findInlineData(code: string): NonNullable<ChunkNode['inlineData'
   return out;
 }
 
-/**
- * Bundlers report each module's size before minifying, which skews the split:
- * a heavily commented package looks far bigger than it ships. When the build
- * wrote a source map, count each module's minified bytes from it instead.
- */
-export function refineWithSourcemap(
-  outDir: string,
-  file: string,
-  moduleBytes: Record<string, number>,
-  toId: (source: string, mapDir: string) => string,
-  /** Modules the source map may add even though the bundler didn't list them in this chunk. */
-  known?: (id: string) => boolean,
-): Record<string, number> {
-  const abs = join(outDir, file);
-  const mapPath = abs + '.map';
-  if (!existsSync(mapPath)) return moduleBytes;
-  let map: { sources?: string[]; mappings?: string };
-  try {
-    map = JSON.parse(readFileSync(mapPath, 'utf8'));
-  } catch {
-    return moduleBytes;
-  }
-  if (!map.sources || typeof map.mappings !== 'string') return moduleBytes;
-  const code = readFileSync(abs, 'utf8');
-  const perSource = bytesPerSource(code, { sources: map.sources, mappings: map.mappings });
-
-  const minified: Record<string, number> = {};
-  let attributed = 0;
-  for (const [idx, n] of perSource) {
-    const src = map.sources[idx];
-    if (typeof src !== 'string') continue;
-    const id = toId(src, dirname(mapPath));
-    if (!(id in moduleBytes) && !known?.(id)) continue;
-    minified[id] = (minified[id] ?? 0) + n;
-    attributed += n;
-  }
-  if (attributed === 0) return moduleBytes;
-
-  // Modules the map doesn't mention (helpers, runtime) share what's left, by their original size.
-  const missing = Object.keys(moduleBytes).filter((id) => !(id in minified));
-  const leftover = Math.max(0, code.length - attributed);
-  const missingTotal = missing.reduce((a, id) => a + (moduleBytes[id] ?? 0), 0);
-  for (const id of missing) {
-    minified[id] = missingTotal > 0 ? (leftover * (moduleBytes[id] ?? 0)) / missingTotal : 0;
-  }
-  return minified;
-}
-
-/** Find a package installed for the project, walking up node_modules folders. */
 export function findInstalledPackage(root: string, name: string): string | undefined {
   let dir = resolve(root);
   for (;;) {
@@ -196,16 +114,6 @@ export function findInstalledPackage(root: string, name: string): string | undef
     if (parent === dir) return undefined;
     dir = parent;
   }
-}
-
-/** Import a package the way the project itself would, ESM-only packages included. */
-export async function importFromProject(root: string, name: string): Promise<{ mod: any; version: string }> {
-  const dir = findInstalledPackage(root, name);
-  if (!dir) throw new Error(`Couldn't find ${name} in node_modules. Install your dependencies and try again.`);
-  const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-  const entry = pickEntry(pkg.exports) ?? pkg.module ?? pkg.main ?? 'index.js';
-  const mod = await import(pathToFileURL(join(dir, entry)).href);
-  return { mod, version: pkg.version };
 }
 
 function pickEntry(exp: unknown): string | undefined {

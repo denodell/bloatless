@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { analyze, directDepsOf } from './analyze.ts';
+import { analyze } from './analyze.ts';
 import { runTests, runTypes, type CheckResult } from './checks-run.ts';
 import { budgetFor, loadConfig, type Config } from './config.ts';
 import { detectProject } from './detect.ts';
@@ -102,9 +102,8 @@ export async function verify(dir: string, options: VerifyOptions = {}): Promise<
   status('Building your changes');
   let { map: currentMap } = await buildModuleMap(project.root);
 
-  const opts = { packageManager: project.packageManager, directDeps: directDepsOf(project.root) };
-  const before = analyze(baseMap, opts);
-  const after = analyze(currentMap, opts);
+  const before = analyze(baseMap);
+  const after = analyze(currentMap);
 
   let tests = skipped('Skipped with --no-tests.');
   if (options.tests !== false) {

@@ -1,28 +1,22 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { sourcemapAdapter } from './adapters/sourcemap.ts';
-import { viteAdapter } from './adapters/vite.ts';
-import { esbuildAdapter } from './adapters/esbuild.ts';
-import { rsbuildAdapter } from './adapters/rsbuild.ts';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { findSondaReport, sondaAdapter } from './adapters/sonda.ts';
 import { loadConfig } from './config.ts';
-import { webpackAdapter } from './adapters/webpack.ts';
-import { detectProject, guessOutDir, runBuildScript, type Project } from './detect.ts';
+import { detectProject, runBuildScript, type Project } from './detect.ts';
 import type { ModuleMap } from './types.ts';
 import { VERSION } from './version.ts';
 import { gitInfo } from './git.ts';
 
 export interface MapOptions {
-  /** Read an existing build output folder instead of building. Uses source maps. */
-  dir?: string;
   /** Ignore the cache and build again. */
   noCache?: boolean;
   /** Called with short progress messages. */
   onStatus?: (message: string) => void;
-  /** Where the build goes. Defaults to a folder in node_modules/.cache/bloatless. */
+  /** Where to keep a copy of the built pages for the browser check. Defaults to a folder in node_modules/.cache/bloatless. */
   outDir?: string;
-  /** An esbuild metafile to read after running the build script. Also settable in config. */
-  metafile?: string;
+  /** A Sonda report, or the folder Sonda writes them to. Also settable in config. Defaults to .sonda. */
+  sonda?: string;
 }
 
 export interface MapResult {
@@ -61,7 +55,7 @@ export function baselinePath(root: string, sha: string): string {
  */
 export function fingerprint(project: Project, extra: string): string {
   const hash = createHash('sha256');
-  hash.update(`${VERSION}\n${project.bundler}\n${extra}\n`);
+  hash.update(`${VERSION}\n${extra}\n`);
   for (const f of project.configFiles) hash.update(f + '\n').update(readFileSync(f));
   let count = 0;
   const walk = (dir: string) => {
@@ -89,7 +83,7 @@ export function fingerprint(project: Project, extra: string): string {
 }
 
 /**
- * Some bundlers print their build log to stdout, which would corrupt --json
+ * Build scripts print their logs to stdout, which would corrupt --json
  * output and the MCP server's message stream. While a build runs, stdout goes
  * to stderr instead.
  */
@@ -111,10 +105,11 @@ async function buildModuleMapInner(dir: string, options: MapOptions): Promise<Ma
   const project = detectProject(dir);
   const status = options.onStatus ?? (() => {});
   const cache = cacheDir(project.root);
-  const key = options.dir ? undefined : fingerprint(project, options.metafile ?? '');
-  const cached = key ? join(cache, `map-${key}.json`) : undefined;
+  const sonda = options.sonda ?? loadConfig(project.root).sonda ?? '.sonda';
+  const key = fingerprint(project, sonda);
+  const cached = join(cache, `map-${key}.json`);
 
-  if (cached && !options.noCache && existsSync(cached)) {
+  if (!options.noCache && existsSync(cached)) {
     const map: ModuleMap = JSON.parse(readFileSync(cached, 'utf8'));
     const git = gitInfo(project.root);
     if (git?.clean && !existsSync(baselinePath(project.root, git.head))) {
@@ -123,56 +118,44 @@ async function buildModuleMapInner(dir: string, options: MapOptions): Promise<Ma
     return { project, map, fromCache: true };
   }
 
-  const metafile = options.metafile ?? loadConfig(project.root).metafile;
-  let map: ModuleMap;
-  let ownOutDir: string | undefined;
-  if (metafile) {
-    status(`Running "${project.packageManager} run build"`);
-    runBuildScript(project);
-    map = esbuildAdapter(project.root, resolve(project.root, metafile));
-  } else if (options.dir) {
-    status('Reading source maps');
-    map = sourcemapAdapter(project.root, resolve(project.root, options.dir));
-    map.outDir = resolve(project.root, options.dir);
-  } else {
-    const outDir = options.outDir ?? join(cache, `build-${project.bundler}`);
-    mkdirSync(cache, { recursive: true });
-    ownOutDir = outDir;
-    if (project.bundler === 'vite') {
-      status('Building with Vite');
-      map = await viteAdapter(project.root, outDir);
-    } else if (project.bundler === 'webpack' || project.bundler === 'rspack') {
-      status(`Building with ${project.bundler === 'rspack' ? 'Rspack' : 'webpack'}`);
-      map = await webpackAdapter(project.root, outDir, project.bundler, project.bundlerConfig);
-    } else if (project.bundler === 'rsbuild') {
-      status('Building with Rsbuild');
-      map = await rsbuildAdapter(project.root, outDir, project.bundlerConfig);
-    } else if (project.bundler === 'next') {
-      throw new Error(
-        'Next.js support is coming in a later release. For now, try Vercel\'s /next-bundle-optimizer, or run: bloatless --dir .next/static',
-      );
-    } else {
-      status(`Running "${project.packageManager} run build"`);
-      runBuildScript(project);
-      const out = guessOutDir(project.root);
-      if (!out) throw new Error('Built the app but couldn\'t find the output folder. Run: bloatless --dir <output folder>');
-      map = sourcemapAdapter(project.root, out);
-      ownOutDir = undefined;
-      map.outDir = out;
-    }
+  if (!project.hasSonda && !options.sonda && !loadConfig(project.root).sonda) throw new Error(setupHelp(project));
+  status(`Running "${project.packageManager} run build"`);
+  const started = Date.now() - 1000;
+  runBuildScript(project);
+  const report = findSondaReport(project.root, sonda, started);
+  if (!report) throw new Error(`The build didn't write a Sonda report to ${sonda}. ${setupHelp(project, true)}`);
+  const map = sondaAdapter(project.root, report);
+
+  // The build output may be replaced by the next build, or deleted with a temporary checkout,
+  // so the browser check loads a copy.
+  if (map.outDir && existsSync(map.outDir)) {
+    const copy = options.outDir ?? join(cache, 'build');
+    rmSync(copy, { recursive: true, force: true });
+    mkdirSync(copy, { recursive: true });
+    cpSync(map.outDir, copy, { recursive: true });
+    map.outDir = copy;
+    map.buildKey = key;
+    writeFileSync(join(copy, BUILD_MARKER), key);
   }
 
-  if (ownOutDir) {
-    map.outDir = ownOutDir;
-    map.buildKey = key ?? `unkeyed-${Date.now()}`;
-    writeFileSync(join(ownOutDir, BUILD_MARKER), map.buildKey);
-  }
-  if (cached) {
-    mkdirSync(cache, { recursive: true });
-    writeFileSync(cached, JSON.stringify(map));
-    // A build of a clean checkout doubles as the "before" build for verify.
-    const git = gitInfo(project.root);
-    if (git?.clean) writeFileSync(baselinePath(project.root, git.head), JSON.stringify(map));
-  }
+  mkdirSync(cache, { recursive: true });
+  writeFileSync(cached, JSON.stringify(map));
+  // A build of a clean checkout doubles as the "before" build for verify.
+  const git = gitInfo(project.root);
+  if (git?.clean) writeFileSync(baselinePath(project.root, git.head), JSON.stringify(map));
   return { project, map, fromCache: false };
+}
+
+const SETUP: Record<string, string> = {
+  next: "import Sonda from 'sonda/next' in next.config.ts, wrap your config with Sonda({ format: ['html', 'json'], open: false }), set productionBrowserSourceMaps: true, and build with \"next build --webpack\"",
+  nuxt: "add Sonda({ format: ['html', 'json'], open: false }) from 'sonda/nuxt' to modules in nuxt.config.ts, and set sourcemap: { client: true }",
+  astro: "add Sonda({ format: ['html', 'json'], open: false }) from 'sonda/astro' to integrations in astro.config.mjs, and set vite.build.sourcemap: true",
+  sveltekit: "add Sonda({ format: ['html', 'json'], open: false }) from 'sonda/sveltekit' to plugins in vite.config.ts, and set build.sourcemap: true",
+  angular: "set statsJson: true and sourceMap: { scripts: true } in angular.json, and change your build script to \"ng build && sonda-angular --format=json --no-open\"",
+};
+
+function setupHelp(project: Project, installed = false): string {
+  const steps = project.framework ? SETUP[project.framework] : "add Sonda's plugin for your bundler with format: ['html', 'json'] and open: false, and enable source maps";
+  const start = installed ? 'Check that Sonda is set up' : `Bloatless measures builds with Sonda (sonda.dev). Install it with "${project.packageManager} add -D sonda"`;
+  return `${start}: ${steps}. Setup for each bundler and framework: https://sonda.dev/getting-started.html`;
 }
