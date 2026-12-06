@@ -142,10 +142,6 @@ export function formatVerify(brand: Brand, result: VerifyResult, options: { colo
       }
       const timing = `"${i.name}" ${i.afterMs} ms (was ${i.beforeMs} ms, on Fast 3G)`;
       out.push(`        ${i.slower ? p.bad(timing) : p.good(timing)}`);
-      if (i.smoothness) {
-        const line = `"${i.name}" jank: ${i.smoothness.verdict.replace(/-/g, ' ')}`;
-        out.push(`        ${i.smoothness.verdict === 'worse' ? p.bad(line) : p.dim(line)}`);
-      }
     }
   }
   for (const [label, check] of [['Tests', result.tests], ['Types', result.types]] as const) {

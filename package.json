@@ -3,10 +3,11 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "packages/jankless-harness"
   ],
   "scripts": {
-    "build": "npm run build -w harness && npm run build -w bloatless",
+    "build": "npm run build -w harness && npm run build -w bloatless && npm run build -w jankless-harness",
     "test": "npm run build -w harness && npm test --workspaces",
     "typecheck": "npm run build -w harness && npm run typecheck --workspaces"
   }

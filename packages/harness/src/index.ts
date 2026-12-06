@@ -2,7 +2,7 @@ export type * from './contract.ts';
 export { HARNESS, commentMarker, type Brand } from './brand.ts';
 export { defineConfig, loadConfig, parseJourneys, type HarnessConfig, type UserConfig, type AppConfig } from './config.ts';
 export { detectProject, type Project } from './project.ts';
-export { findInstalledPackage } from './packages.ts';
+export { chromePath, findInstalledPackage, importPackage } from './packages.ts';
 export { childEnv } from './env.ts';
 export { gitInfo, resolveRef } from './git.ts';
 export { kb, formatValue, formatDelta, median, parseSize, list } from './units.ts';

@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "label": "Render rows",
+  "mode": "full",
+  "runs": 3,
+  "cpuThrottling": 4,
+  "input": {
+    "interactions": 1,
+    "p95ToPaintMs": 216,
+    "worstMs": 216,
+    "byTarget": [
+      {
+        "target": "button#go",
+        "event": "click",
+        "ms": 216
+      }
+    ]
+  },
+  "longFrames": {
+    "count": 1,
+    "totalBlockingMs": 151.8,
+    "worstMs": 204.4,
+    "topScripts": [
+      {
+        "source": "http://127.0.0.1:4173/app.js",
+        "fn": "",
+        "charPosition": 285,
+        "invoker": "BUTTON#go.onclick",
+        "invokerType": "event-listener",
+        "blockingMs": 152.5,
+        "durationMs": 181.2,
+        "during": [
+          "click on button#go"
+        ]
+      }
+    ]
+  },
+  "frames": {
+    "total": 14,
+    "onTime": 2,
+    "dropped": 12,
+    "onTimePercent": 14.3
+  },
+  "profile": {
+    "hotFunctions": [
+      {
+        "fn": "renderRows",
+        "url": "http://127.0.0.1:4173/app.js",
+        "line": 1,
+        "column": 20,
+        "selfMs": 93.4,
+        "totalMs": 175.6,
+        "callers": [
+          "(anonymous)"
+        ]
+      },
+      {
+        "fn": "now",
+        "url": "",
+        "line": 0,
+        "column": 0,
+        "selfMs": 81.5,
+        "totalMs": 81.5,
+        "callers": [
+          "renderRows",
+          "(anonymous)"
+        ]
+      },
+      {
+        "fn": "(program)",
+        "url": "",
+        "line": 0,
+        "column": 0,
+        "selfMs": 31.9,
+        "totalMs": 31.9,
+        "callers": []
+      },
+      {
+        "fn": "(garbage collector)",
+        "url": "",
+        "line": 0,
+        "column": 0,
+        "selfMs": 3.7,
+        "totalMs": 3.7,
+        "callers": []
+      }
+    ],
+    "sampledMs": 213.2
+  },
+  "unavailable": [],
+  "notes": []
+}

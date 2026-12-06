@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import type { Brand } from './brand.ts';
 import { checkInBrowser, type BrowserResult } from './browser.ts';
 import { runTests, runTypes, type CheckResult } from './checks-run.ts';
@@ -8,7 +7,7 @@ import type { MeasurementPlugin } from './contract.ts';
 import { gitInfo, resolveRef } from './git.ts';
 import { detectProject } from './project.ts';
 import { formatDelta, formatValue, list } from './units.ts';
-import { cacheDir, measureCommit, measureCurrent, quickPlugins } from './versions.ts';
+import { measureCommit, measureCurrent, quickPlugins } from './versions.ts';
 
 export interface VerifyOptions {
   brand: Brand;
@@ -101,7 +100,6 @@ export async function verify(dir: string, options: VerifyOptions): Promise<Verif
       browser = await checkInBrowser(project.root, before.site, after.site, {
         pages: pages.length ? pages : ['/'],
         journeys: options.config.journeys,
-        janklessDir: join(cacheDir(project.root, options.brand), 'jankless'),
         onStatus: status,
       });
     }
@@ -142,7 +140,6 @@ export function decide(
   for (const i of browser.interactions) {
     if (i.error) problems.push(`"${i.name}" couldn't run`);
     else if (i.slower) problems.push(`"${i.name}" now takes ${i.afterMs} ms on a slow connection, up from ${i.beforeMs} ms`);
-    else if (i.smoothness?.verdict === 'worse') problems.push(`"${i.name}" got jankier`);
   }
   const improved = comparison.metrics.some((m) => m.better) && !comparison.metrics.some((m) => m.worse);
   const ok = problems.length === 0;

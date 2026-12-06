@@ -286,7 +286,6 @@ test('verify in Chrome: journeys are timed, and new page errors and slower journ
   const run = await harness(['verify', '--no-tests', '--no-types', dir]);
   assert.equal(run.code, 1, run.stderr);
   assert.match(run.stdout, /Chrome {2}2 new errors\n {8}\/: Uncaught error: boom\n {8}\/about: Uncaught error: boom/);
-  if (existsSync(join(modules, 'jankless'))) assert.match(run.stdout, /"Search and open" jank: /);
   assert.match(run.stdout, /"Search and open" \d+ ms \(was \d+ ms, on Fast 3G\)/);
   assert.match(run.stdout, /"Missing button" couldn't run: /);
   assert.match(run.stdout, /A page has new errors in Chrome, "Search and open" now takes \d+ ms on a slow connection, up from \d+ ms, "Missing button" couldn't run and "Capped" now takes/);

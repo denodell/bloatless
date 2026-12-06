@@ -3,12 +3,12 @@ import { createServer, type Server } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Journey, Step } from './contract.ts';
-import { findInstalledPackage } from './packages.ts';
+import { chromePath, importPackage } from './packages.ts';
 
 /**
  * The browser step of verify: load the before and after builds in headless
  * Chrome, and compare what a person would notice. New errors, failed requests,
- * slower interactions and, when Jankless is installed, jankier ones.
+ * and slower interactions.
  */
 
 export interface PageCheck {
@@ -27,8 +27,6 @@ export interface InteractionCheck {
   slower: boolean;
   /** Why it couldn't be measured, when it couldn't. */
   error?: string;
-  /** Jankless's smoothness verdict, when Jankless is installed. */
-  smoothness?: { verdict: string; text: string };
 }
 
 export interface BrowserResult {
@@ -91,49 +89,17 @@ export function serve(dir: string): Promise<{ url: string; close: () => Promise<
 }
 
 /** Load a package the way the project would, picking the "import" entry of a subpath export. */
-async function importFrom(root: string, name: string, subpath = '.'): Promise<any | undefined> {
-  const dir = findInstalledPackage(root, name);
-  if (!dir) return undefined;
-  try {
-    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-    const exp = pkg.exports?.[subpath] ?? (subpath === '.' ? pkg.exports : undefined);
-    const pick = (e: any): string | undefined =>
-      typeof e === 'string' ? e : e ? (pick(e.import) ?? pick(e.node) ?? pick(e.default)) : undefined;
-    const entry = pick(exp) ?? (subpath === '.' ? (pkg.module ?? pkg.main ?? 'index.js') : undefined);
-    if (!entry) return undefined;
-    return await import(pathToFileURL(join(dir, entry)).href);
-  } catch {
-    return undefined;
-  }
-}
-
-const CHROME_PATHS = [
-  '/usr/bin/google-chrome',
-  '/usr/bin/google-chrome-stable',
-  '/usr/bin/chromium',
-  '/usr/bin/chromium-browser',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-];
-
-function chromePath(): string | undefined {
-  return process.env.CHROME_PATH ?? process.env.JANKLESS_CHROME_PATH ?? CHROME_PATHS.find(existsSync);
-}
-
 export interface BrowserOptions {
   pages: string[];
   journeys: Journey[];
   /** Runs per interaction per build. The median is used. */
   runs?: number;
-  /** Where Jankless keeps its baselines. */
-  janklessDir: string;
   onStatus?: (message: string) => void;
 }
 
 export async function checkInBrowser(root: string, beforeDir: string, afterDir: string, options: BrowserOptions): Promise<BrowserResult> {
   const skipped = (note: string): BrowserResult => ({ status: 'skipped', note, pages: [], interactions: [] });
-  const puppeteer = await importFrom(root, 'puppeteer-core');
+  const puppeteer = await importPackage(root, 'puppeteer-core');
   if (!puppeteer) return skipped('Install puppeteer-core as a dev dependency to check pages in Chrome.');
   const executablePath = chromePath();
   if (!existsSync(join(afterDir, 'index.html'))) return skipped('The build has no index.html to load.');
@@ -186,30 +152,9 @@ export async function checkInBrowser(root: string, beforeDir: string, afterDir: 
     await browser.close();
     browser = undefined;
 
-    // Smoothness: Jankless compares the after build with the before build, when it's installed.
-    const adhoc = await importFrom(root, 'jankless', './adhoc');
-    const chrome = await importFrom(root, 'chrome-jankless');
-    if (adhoc?.measureAdhoc && chrome?.chromeAdapter) {
-      for (const [i, it] of options.journeys.entries()) {
-        const check = interactions[i]!;
-        if (check.error) continue;
-        status(`Measuring smoothness of "${it.name}" with Jankless`);
-        const steps = it.steps;
-        const label = `harness-${it.name.replace(/[^\w-]+/g, '-')}`;
-        const adapter = chrome.chromeAdapter({ ...(executablePath ? { executablePath } : {}), ...(process.getuid?.() === 0 ? { args: ['--no-sandbox'] } : {}) });
-        try {
-          await adhoc.measureAdhoc({ url: before.url + it.page, steps, label, baseline: 'record', dir: options.janklessDir }, { adapter });
-          const outcome = await adhoc.measureAdhoc({ url: after.url + it.page, steps, label, baseline: 'compare', dir: options.janklessDir }, { adapter });
-          check.smoothness = { verdict: outcome.verdict, text: String(outcome.text ?? '').split('\n')[0] ?? '' };
-        } catch (err) {
-          check.smoothness = { verdict: 'not-compared', text: err instanceof Error ? err.message.split('\n')[0]! : String(err) };
-        }
-      }
-    }
-
     const failed =
       pages.some((p) => p.newErrors.length) ||
-      interactions.some((i) => i.slower || i.error || i.smoothness?.verdict === 'worse');
+      interactions.some((i) => i.slower || i.error);
     return { status: failed ? 'failed' : 'passed', pages, interactions };
   } finally {
     if (browser) await browser.close().catch(() => {});

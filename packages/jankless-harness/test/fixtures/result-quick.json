@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "label": "Render rows",
+  "mode": "quick",
+  "runs": 3,
+  "cpuThrottling": 4,
+  "input": {
+    "interactions": 1,
+    "p95ToPaintMs": 208,
+    "worstMs": 208,
+    "byTarget": [
+      {
+        "target": "button#go",
+        "event": "click",
+        "ms": 208
+      }
+    ]
+  },
+  "longFrames": {
+    "count": 1,
+    "totalBlockingMs": 149,
+    "worstMs": 200.7,
+    "topScripts": [
+      {
+        "source": "http://127.0.0.1:4173/app.js",
+        "fn": "",
+        "charPosition": 285,
+        "invoker": "BUTTON#go.onclick",
+        "invokerType": "event-listener",
+        "blockingMs": 149.7,
+        "durationMs": 181.8,
+        "during": [
+          "click on button#go"
+        ]
+      }
+    ]
+  },
+  "unavailable": [],
+  "notes": []
+}
