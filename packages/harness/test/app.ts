@@ -22,7 +22,7 @@ export function harness(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Ru
     execFile(
       process.execPath,
       ['--experimental-strip-types', '--no-warnings', cli, ...args],
-      { encoding: 'utf8', timeout: 300_000, env: { ...process.env, NO_COLOR: '1', GITHUB_EVENT_PATH: '', GITHUB_STEP_SUMMARY: '', ...env } },
+      { encoding: 'utf8', timeout: 300_000, env: { ...process.env, NO_COLOR: '1', GITHUB_EVENT_PATH: '', GITHUB_EVENT_NAME: '', GITHUB_STEP_SUMMARY: '', GITHUB_TOKEN: '', GITHUB_REPOSITORY: '', ...env } },
       (err, stdout, stderr) => done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stdout, stderr }),
     );
   });

@@ -102,7 +102,7 @@ export async function runCi(dir: string, options: CiOptions): Promise<CiResult> 
 }
 
 /** actions/checkout fetches one commit by default, so fetch the base if it's missing. */
-function ensureCommit(root: string, sha: string, status: (m: string) => void) {
+export function ensureCommit(root: string, sha: string, status: (m: string) => void) {
   if (resolveRef(root, sha)) return;
   status(`Fetching ${sha.slice(0, 7)}`);
   const res = spawnSync('git', ['fetch', '--no-tags', '--depth=1', 'origin', sha], { cwd: root, encoding: 'utf8', env: childEnv() });
@@ -161,10 +161,9 @@ export function formatMarkdown(brand: Brand, result: VerifyResult, reason?: stri
   return lines.join('\n');
 }
 
-/** Update the comment posted before, or post a new one. */
-async function upsertComment(brand: Brand, env: NodeJS.ProcessEnv, issue: number, body: string): Promise<string> {
+/** A GitHub REST API caller. `permission` names what the workflow needs when GitHub answers 403. */
+export function github(brand: Brand, env: NodeJS.ProcessEnv, permission: string) {
   const api = (env.GITHUB_API_URL ?? 'https://api.github.com').replace(/\/$/, '');
-  const repo = env.GITHUB_REPOSITORY!;
   const headers = {
     authorization: `Bearer ${env.GITHUB_TOKEN}`,
     accept: 'application/vnd.github+json',
@@ -172,14 +171,20 @@ async function upsertComment(brand: Brand, env: NodeJS.ProcessEnv, issue: number
     'user-agent': `${brand.command}/${brand.version}`,
     'x-github-api-version': '2022-11-28',
   };
-  const call = async (method: string, path: string, payload?: object) => {
+  return async (method: string, path: string, payload?: object): Promise<any> => {
     const res = await fetch(`${api}${path}`, { method, headers, body: payload ? JSON.stringify(payload) : undefined });
     if (!res.ok) {
-      const hint = res.status === 403 ? ' The workflow needs "pull-requests: write" permission.' : '';
+      const hint = res.status === 403 ? ` The workflow needs "${permission}" permission.` : '';
       throw new Error(`GitHub API ${method} ${path} returned ${res.status}.${hint}`);
     }
-    return res.json() as Promise<any>;
+    return res.json();
   };
+}
+
+/** Update the comment posted before, or post a new one. */
+async function upsertComment(brand: Brand, env: NodeJS.ProcessEnv, issue: number, body: string): Promise<string> {
+  const repo = env.GITHUB_REPOSITORY!;
+  const call = github(brand, env, 'pull-requests: write');
   const marker = commentMarker(brand);
   let existing: any;
   for (let page = 1; page <= 10 && !existing; page++) {

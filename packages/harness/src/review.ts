@@ -28,6 +28,7 @@ export interface ReviewOptions {
   tests?: boolean;
   types?: boolean;
   browser?: boolean;
+  nightly?: boolean;
   onStatus?: (message: string) => void;
 }
 
@@ -48,9 +49,10 @@ export async function prepareReview(dir: string, options: ReviewOptions): Promis
     ...(options.tests === false ? { tests: false } : {}),
     ...(options.types === false ? { types: false } : {}),
     ...(options.browser === false ? { browser: false } : {}),
+    ...(options.nightly ? { nightly: true } : {}),
     ...(options.onStatus ? { onStatus: options.onStatus } : {}),
   });
-  const plugins = quickPlugins(config);
+  const plugins = quickPlugins(config, options.nightly);
   let explanation: Explanation | undefined;
   if (options.finding) {
     const before = await measureCommit(project.root, sha, { brand, config, plugins });

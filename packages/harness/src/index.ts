@@ -9,7 +9,9 @@ export { kb, formatValue, formatDelta, median, parseSize, list } from './units.t
 export { measureCurrent, measureCommit, quickPlugins, cacheDir, fingerprint, findSite, type VersionMeasurement, type MeasureOptions } from './versions.ts';
 export { compareVersions, allowance, budgetFor, type Comparison, type MetricChange, type FindingChange } from './compare.ts';
 export { verify, decide, type VerifyOptions, type VerifyResult } from './verify.ts';
-export { runCi, formatMarkdown, reasonFrom, type CiOptions, type CiResult } from './ci.ts';
+export { runCi, formatMarkdown, reasonFrom, ensureCommit, github, type CiOptions, type CiResult } from './ci.ts';
+export { runIssues, formatIssues, issueMarker, FIRST_LABEL, type IssuesOptions, type IssuesResult, type PlannedIssue } from './issues.ts';
+export { workflowFiles, writeWorkflows, formatWorkflows, STATES, type WrittenFile } from './workflows.ts';
 export { explainFinding, findFinding, formatExplanation, type Explanation } from './explain.ts';
 export { prepareReview, reviewPrompt, type ReviewPacket } from './review.ts';
 export { formatCheck, formatVerify, numberedFindings, wrap } from './receipt.ts';

@@ -319,7 +319,8 @@ test('the MCP server runs the tools over stdio and keeps build logs off stdout',
     call(7, 'verify', { tests: false, types: false, browser: false }),
     call(8, 'review', { finding: 'extra:moment' }),
     call(9, 'nope'),
-    call(10, 'verify', { base: 'nope' }),
+    call(10, 'verify', { base: 'nope', nightly: true }),
+    call(14, 'review', { base: 'HEAD', nightly: true }),
     { jsonrpc: '2.0', id: 11, method: 'resources/list' },
     [{ jsonrpc: '2.0', id: 12, method: 'ping' }, { id: 13 }],
   ].map((m) => JSON.stringify(m));
@@ -330,7 +331,8 @@ test('the MCP server runs the tools over stdio and keeps build logs off stdout',
   await new Promise((r) => child.on('close', r));
   const replies = stdout.trim().split('\n').map((l) => JSON.parse(l));
   const by = (id: number | null) => replies.find((r) => r.id === id);
-  assert.equal(replies.length, 14, stdout);
+  assert.equal(replies.length, 15, stdout);
+  assert.match(by(14).result.content[0].text, /## The verify receipt/);
   assert.deepEqual(by(2).result, {});
   assert.match(by(3).result.content[0].text, /Top findings/);
   assert.equal(by(3).result.structuredContent.findings.length, 1);

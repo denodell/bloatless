@@ -1,5 +1,7 @@
 import './env.ts';
 import { runCi } from './ci.ts';
+import { formatIssues, runIssues } from './issues.ts';
+import { formatWorkflows, writeWorkflows } from './workflows.ts';
 import { explainFinding, formatExplanation } from './explain.ts';
 import { formatCheck, formatVerify } from './receipt.ts';
 import { prepareReview } from './review.ts';
@@ -23,9 +25,10 @@ export interface Args {
   types?: boolean;
   comment?: boolean;
   browser?: boolean;
+  force?: boolean;
 }
 
-const BUILT_IN = ['check', 'explain', 'verify', 'review', 'ci', 'mcp'];
+const BUILT_IN = ['check', 'explain', 'verify', 'review', 'ci', 'issues', 'workflows', 'mcp'];
 
 export function parseArgs(argv: string[], runtime: Runtime): Args | 'help' | 'version' {
   const cmd = runtime.brand.command;
@@ -43,6 +46,7 @@ export function parseArgs(argv: string[], runtime: Runtime): Args | 'help' | 've
     else if (a === '--no-types') args.types = false;
     else if (a === '--no-browser') args.browser = false;
     else if (a === '--comment') args.comment = true;
+    else if (a === '--force') args.force = true;
     else if (a === '--base') {
       const v = argv[++i];
       if (!v) throw new UsageError(`--base needs a commit, for example: ${cmd} verify --base main`);
@@ -82,6 +86,8 @@ Usage
 ${extra.join('\n')}${extra.length ? '\n' : ''}  ${c} verify [folder]       Check your changes against your last commit: measurements, tests, types and Chrome
   ${c} review [n] [folder]   Write a prompt for a second agent to review the change, against finding n
   ${c} ci [folder]           Compare a pull request with its base, for the GitHub Action
+  ${c} issues [folder]       On main, open an issue for each measurement that got worse and each new finding
+  ${c} workflows [folder]    Write the GitHub workflows and agent prompts that fix those issues
   ${c} mcp [folder]          Start the MCP server for an AI agent
 
 Options
@@ -89,11 +95,12 @@ Options
   --json         Print machine-readable output
   --nightly      Include the plugins that normally only run at night
   --no-cache     Measure again even if nothing changed
-  --base <ref>   Commit to compare against in verify (default: HEAD)
+  --base <ref>   Commit to compare against in verify (default: HEAD) or issues
   --no-tests     Don't run tests in verify
   --no-types     Don't run the type check in verify
   --no-browser   Don't load pages in Chrome in verify
   --comment      In ci, post or update a comment on the pull request
+  --force        In workflows, replace files that already exist
   -h, --help     Show this help
   -v, --version  Show the version
 `;
@@ -129,6 +136,16 @@ export async function runCli(argv: string[], runtime: Runtime): Promise<number> 
       out(result.markdown, result);
       if (result.commentUrl) process.stderr.write(`Comment: ${result.commentUrl}\n`);
       return result.exitCode;
+    }
+    case 'issues': {
+      const result = await runIssues(project.root, { brand, config, ...(parsed.base ? { base: parsed.base } : {}), nightly: parsed.nightly, onStatus: (m) => process.stderr.write(m + '\n') });
+      out(formatIssues(brand, result), result);
+      return 0;
+    }
+    case 'workflows': {
+      const files = writeWorkflows(project.root, runtime, parsed.force);
+      out(formatWorkflows(runtime, files), files);
+      return 0;
     }
     case 'verify': {
       const result = await verify(project.root, {

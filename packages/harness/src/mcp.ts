@@ -58,6 +58,7 @@ export function toolsFor(runtime: Runtime) {
           tests: { type: 'boolean', description: 'Run the project tests. Defaults to true.' },
           types: { type: 'boolean', description: 'Run the type check. Defaults to true.' },
           browser: { type: 'boolean', description: 'Load pages and time journeys in Chrome. Defaults to true.' },
+          nightly: { type: 'boolean', description: 'Include the plugins that normally only run at night. Defaults to false.' },
         },
       },
     },
@@ -68,7 +69,12 @@ export function toolsFor(runtime: Runtime) {
         'Write a prompt for a second agent to review the change: the finding it set out to fix, the verify receipt, the change itself and the risks to check. Give the prompt to an agent with none of your context, and keep the change only if it approves.',
       inputSchema: {
         type: 'object',
-        properties: { ...folderProp, finding: { type: ['string', 'number'], description: 'The number or id of the finding the change was meant to fix, as listed before the change.' } },
+        properties: {
+          ...folderProp,
+          finding: { type: ['string', 'number'], description: 'The number or id of the finding the change was meant to fix, as listed before the change.' },
+          base: { type: 'string', description: 'Commit to compare against, such as where a branch started. Defaults to HEAD.' },
+          nightly: { type: 'boolean', description: 'Include the plugins that normally only run at night. Defaults to false.' },
+        },
       },
       annotations: { readOnlyHint: true },
     },
@@ -134,11 +140,18 @@ export function createServer(runtime: Runtime, defaultFolder = process.cwd()): S
           ...(args?.tests === false ? { tests: false } : {}),
           ...(args?.types === false ? { types: false } : {}),
           ...(args?.browser === false ? { browser: false } : {}),
+          ...(args?.nightly === true ? { nightly: true } : {}),
         });
         return { text: formatVerify(brand, result), structured: result };
       }
       case 'review': {
-        const packet = await prepareReview(project.root, { brand, config, ...(args?.finding !== undefined ? { finding: String(args.finding) } : {}) });
+        const packet = await prepareReview(project.root, {
+          brand,
+          config,
+          ...(args?.finding !== undefined ? { finding: String(args.finding) } : {}),
+          ...(typeof args?.base === 'string' ? { base: args.base } : {}),
+          ...(args?.nightly === true ? { nightly: true } : {}),
+        });
         return { text: packet.prompt, structured: packet };
       }
       default: {
