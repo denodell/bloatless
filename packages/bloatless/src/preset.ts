@@ -8,7 +8,7 @@ export const BLOATLESS: Brand = {
   name: 'Bloatless',
   command: 'bloatless',
   configKey: 'bloatless',
-  homepage: 'https://github.com/denodell/bloatless',
+  homepage: 'https://github.com/denodell/stayfast/tree/main/packages/bloatless',
   version: VERSION,
 };
 

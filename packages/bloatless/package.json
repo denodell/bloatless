@@ -7,7 +7,7 @@
   "author": "Den Odell",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/denodell/bloatless.git",
+    "url": "git+https://github.com/denodell/stayfast.git",
     "directory": "packages/bloatless"
   },
   "keywords": [

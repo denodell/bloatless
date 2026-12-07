@@ -6,6 +6,11 @@
   "type": "module",
   "license": "MIT",
   "author": "Den Odell",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/denodell/stayfast.git",
+    "directory": "packages/stayfast-lighthouse"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

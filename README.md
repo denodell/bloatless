@@ -131,7 +131,7 @@ The `bloatless-mcp` command, which comes with the `bloatless` package, is an MCP
 }
 ```
 
-The repo also has an [agent skill](https://github.com/denodell/bloatless/blob/main/skills/bloatless/SKILL.md) with the loop the agent follows. It picks the top finding, makes one change and runs `verify`. Then a second agent reviews the change, and the first agent only commits it when both pass.
+The repo also has an [agent skill](https://github.com/denodell/stayfast/blob/main/skills/bloatless/SKILL.md) with the loop the agent follows. It picks the top finding, makes one change and runs `verify`. Then a second agent reviews the change, and the first agent only commits it when both pass.
 
 `bloatless review 1` writes the prompt for that second agent: the finding the change set out to fix, the `verify` receipt, the change itself, and the risks to check, such as a lazy load that makes a click slower. The second agent starts with none of the first agent's context, so it judges the change by what's in the prompt.
 
@@ -156,7 +156,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - uses: denodell/bloatless/action@v0
+      - uses: denodell/stayfast/action@v0
 ```
 
 The comment lists only the pages that changed, and any finding the pull request adds or fixes, so it stays short on big apps:
