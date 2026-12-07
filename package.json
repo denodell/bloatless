@@ -6,10 +6,11 @@
     "packages/*",
     "packages/jankless-harness",
     "packages/harness-lighthouse",
-    "packages/harness-soak"
+    "packages/harness-soak",
+    "packages/harness-web-vitals"
   ],
   "scripts": {
-    "build": "npm run build -w harness && npm run build -w bloatless && npm run build -w jankless-harness && npm run build -w harness-lighthouse && npm run build -w harness-soak",
+    "build": "npm run build -w harness && npm run build -w bloatless && npm run build -w jankless-harness && npm run build -w harness-lighthouse && npm run build -w harness-soak && npm run build -w harness-web-vitals",
     "test": "npm run build -w harness && npm test --workspaces",
     "typecheck": "npm run build -w harness && npm run typecheck --workspaces"
   }

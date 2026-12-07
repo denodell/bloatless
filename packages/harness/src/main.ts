@@ -1,6 +1,7 @@
 import './env.ts';
 import { runCi } from './ci.ts';
 import { formatIssues, runIssues } from './issues.ts';
+import { formatAlert, runAlert } from './alert.ts';
 import { formatWorkflows, writeWorkflows } from './workflows.ts';
 import { explainFinding, formatExplanation } from './explain.ts';
 import { formatCheck, formatVerify } from './receipt.ts';
@@ -26,9 +27,10 @@ export interface Args {
   comment?: boolean;
   browser?: boolean;
   force?: boolean;
+  event?: string;
 }
 
-const BUILT_IN = ['check', 'explain', 'verify', 'review', 'ci', 'issues', 'workflows', 'mcp'];
+const BUILT_IN = ['check', 'explain', 'verify', 'review', 'ci', 'issues', 'alert', 'workflows', 'mcp'];
 
 export function parseArgs(argv: string[], runtime: Runtime): Args | 'help' | 'version' {
   const cmd = runtime.brand.command;
@@ -52,6 +54,11 @@ export function parseArgs(argv: string[], runtime: Runtime): Args | 'help' | 've
       if (!v) throw new UsageError(`--base needs a commit, for example: ${cmd} verify --base main`);
       args.base = v;
     } else if (a.startsWith('--base=')) args.base = a.slice('--base='.length);
+    else if (a === '--event') {
+      const v = argv[++i];
+      if (!v) throw new UsageError(`--event needs a file, for example: ${cmd} alert --event alert.json`);
+      args.event = v;
+    } else if (a.startsWith('--event=')) args.event = a.slice('--event='.length);
     else if (a.startsWith('-')) throw new UsageError(`Unknown option ${a}. Run ${cmd} --help to see the options.`);
     else positional.push(a);
   }
@@ -87,6 +94,7 @@ ${extra.join('\n')}${extra.length ? '\n' : ''}  ${c} verify [folder]       Check
   ${c} review [n] [folder]   Write a prompt for a second agent to review the change, against finding n
   ${c} ci [folder]           Compare a pull request with its base, for the GitHub Action
   ${c} issues [folder]       On main, open an issue for each measurement that got worse and each new finding
+  ${c} alert [folder]        Open an issue for each problem in a real-user alert
   ${c} workflows [folder]    Write the GitHub workflows and agent prompts that fix those issues
   ${c} mcp [folder]          Start the MCP server for an AI agent
 
@@ -101,6 +109,7 @@ Options
   --no-browser   Don't load pages in Chrome in verify
   --comment      In ci, post or update a comment on the pull request
   --force        In workflows, replace files that already exist
+  --event <file> In alert, the event to read (default: the repository_dispatch payload)
   -h, --help     Show this help
   -v, --version  Show the version
 `;
@@ -140,6 +149,11 @@ export async function runCli(argv: string[], runtime: Runtime): Promise<number> 
     case 'issues': {
       const result = await runIssues(project.root, { brand, config, ...(parsed.base ? { base: parsed.base } : {}), nightly: parsed.nightly, onStatus: (m) => process.stderr.write(m + '\n') });
       out(formatIssues(brand, result), result);
+      return 0;
+    }
+    case 'alert': {
+      const result = await runAlert({ brand, config, ...(parsed.event ? { event: parsed.event } : {}), onStatus: (m) => process.stderr.write(m + '\n') });
+      out(formatAlert(brand, result), result);
       return 0;
     }
     case 'workflows': {

@@ -5,8 +5,9 @@ import type { Runtime } from './runtime.ts';
 
 /**
  * The after-merge loop as files in the project: a workflow that measures pull requests and
- * opens issues on main, one that runs the agent when an issue's perf: label changes, one that
- * moves an issue to perf:verify when its fix merges, and the agent's prompt for each state.
+ * opens issues on main, one that opens issues from real-user alerts, one that runs the agent
+ * when an issue's perf: label changes, one that moves an issue to perf:verify when its fix
+ * merges, and the agent's prompt for each state.
  */
 
 export const STATES = ['investigate', 'fix', 'review', 'verify'] as const;
@@ -59,6 +60,26 @@ ${setup}
         run: npx ${cmd} issues \${{ github.event_name == 'schedule' && '--nightly' || '' }}
         env:
           # Issues opened with the default token don't start other workflows, and the agent workflow needs to start.
+          GITHUB_TOKEN: \${{ secrets.PERF_BOT_TOKEN }}
+`,
+
+    '.github/workflows/perf-alert.yml': `name: Real-user alert
+on:
+  repository_dispatch:
+    types: [perf-alert]
+
+permissions:
+  contents: read
+
+jobs:
+  issue:
+    runs-on: ubuntu-latest
+    steps:
+${setup}
+
+      - name: Open an issue for each problem in the alert
+        run: npx ${cmd} alert
+        env:
           GITHUB_TOKEN: \${{ secrets.PERF_BOT_TOKEN }}
 `,
 
@@ -131,6 +152,12 @@ command uses \`--nightly\`, set \`nightly: true\` on every \`verify\` call below
    Name the smallest change you'd expect to fix it.
 5. Move the issue on with \`gh issue edit <number> --remove-label ${FIRST_LABEL} --add-label perf:fix\`.
 
+If the issue's hidden marker starts with \`field:\`, it came from real users and no check covers it yet.
+Before step 1, write one that reproduces it: a journey that does what the issue describes, or the page
+added to the page-load plugin's pages. Add it to the ${cmd} config, call \`check\` to see the problem,
+and commit the check on a branch named \`perf/issue-<number>\` and push it, so the fix builds on it. Then steps 3 to 5
+apply, with the commit that caused it found from the release the issue names, if you can.
+
 If you can't find the cause, comment with what you tried and leave the label as it is, so a person can
 pick it up.
 `,
@@ -143,7 +170,8 @@ the investigation. If its "Check a fix" command uses \`--nightly\`, set \`nightl
 1. Count the open pull requests from \`perf/\` branches with
    \`gh pr list --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("perf/"))] | length'\`.
    If there are three or more, comment on the issue that the fix is queued and stop.
-2. Create a branch named \`perf/issue-<number>\`.
+2. Create a branch named \`perf/issue-<number>\`. If the investigation already pushed one with a new
+   check, check that branch out instead.
 3. Make the smallest change that removes the cause found in the investigation. Don't change budgets,
    the ${cmd} config or the tests.
 4. Call the \`verify\` tool before committing. It compares your change with the last commit. If it doesn't

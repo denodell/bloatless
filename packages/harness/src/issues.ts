@@ -111,8 +111,19 @@ export async function runIssues(dir: string, options: IssuesOptions): Promise<Is
   }
 
   const out: IssuesResult = { base: { sha: result.base.sha }, head: { sha: head }, issues };
-  if (!issues.length) return out;
-  if (!env.GITHUB_TOKEN || !env.GITHUB_REPOSITORY) return { ...out, note: 'Not opening issues: GITHUB_TOKEN or GITHUB_REPOSITORY is missing. These are the issues it would open.' };
+  const note = await postIssues(brand, env, issues, status);
+  return note ? { ...out, note } : out;
+}
+
+export const NO_TOKEN = 'Not opening issues: GITHUB_TOKEN or GITHUB_REPOSITORY is missing. These are the issues it would open.';
+
+/**
+ * Open each issue in perf:investigate unless one with the same key is already open, and set
+ * each issue's url. Returns why nothing was posted, when nothing could be.
+ */
+export async function postIssues(brand: Brand, env: NodeJS.ProcessEnv, issues: PlannedIssue[], status: (message: string) => void): Promise<string | undefined> {
+  if (!issues.length) return undefined;
+  if (!env.GITHUB_TOKEN || !env.GITHUB_REPOSITORY) return NO_TOKEN;
 
   const call = github(brand, env, 'issues: write');
   const repo = env.GITHUB_REPOSITORY;
@@ -139,7 +150,7 @@ export async function runIssues(dir: string, options: IssuesOptions): Promise<Is
     const created = await call('POST', `/repos/${repo}/issues`, { title: issue.title, body: issue.body, labels: [FIRST_LABEL] });
     issue.url = created.html_url;
   }
-  return out;
+  return undefined;
 }
 
 async function ensureLabel(call: ReturnType<typeof github>, repo: string) {
@@ -219,8 +230,12 @@ export function findingIssue(plugin: string, x: Explanation, ctx: IssueContext):
 export function formatIssues(brand: Brand, result: IssuesResult): string {
   const head = `${brand.name} issues · ${short(result.head.sha)} against ${short(result.base.sha)}`;
   if (!result.issues.length) return `${head}\n\nNothing got worse, so there's nothing to open.\n`;
+  return issueLines(head, result.issues, result.note);
+}
+
+export function issueLines(head: string, issues: PlannedIssue[], note?: string): string {
   const lines = [head, ''];
-  for (const i of result.issues) lines.push(`${i.existing ? 'Already open' : i.url ? 'Opened' : 'Would open'}  ${i.title}${i.url ? `\n  ${i.url}` : ''}`);
-  if (result.note) lines.push('', result.note);
+  for (const i of issues) lines.push(`${i.existing ? 'Already open' : i.url ? 'Opened' : 'Would open'}  ${i.title}${i.url ? `\n  ${i.url}` : ''}`);
+  if (note) lines.push('', note);
   return lines.join('\n') + '\n';
 }

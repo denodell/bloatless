@@ -159,7 +159,7 @@ test('workflows writes the four-state loop, keeps edited files, and replaces the
   const dir = makeApp();
   const first = await harness(['workflows', dir]);
   assert.equal(first.code, 0, first.stderr);
-  const paths = ['.github/workflows/perf.yml', '.github/workflows/perf-agent.yml', '.github/workflows/perf-merged.yml', '.github/perf/investigate.md', '.github/perf/fix.md', '.github/perf/review.md', '.github/perf/verify.md'];
+  const paths = ['.github/workflows/perf.yml', '.github/workflows/perf-alert.yml', '.github/workflows/perf-agent.yml', '.github/workflows/perf-merged.yml', '.github/perf/investigate.md', '.github/perf/fix.md', '.github/perf/review.md', '.github/perf/verify.md'];
   for (const p of paths) assert.ok(existsSync(join(dir, p)), p);
   assert.match(first.stdout, /^Wrote {2}\.github\/workflows\/perf\.yml/);
   assert.match(first.stdout, /PERF_BOT_TOKEN/);
@@ -183,4 +183,42 @@ test('a runtime\'s own commands become agent tools in the workflow', () => {
   const files = workflowFiles({ brand: { ...HARNESS, command: 'bloatless' }, tagline: '', commands: [{ name: 'why', usage: '', title: '', description: '', run: async () => ({ text: '' }) }] });
   assert.match(files['.github/workflows/perf-agent.yml']!, /mcp__perf__review,mcp__perf__why,Bash/);
   assert.match(files['.github/workflows/perf.yml']!, /npx bloatless ci --comment/);
+});
+
+test('alert turns an outside event into issues through plugins with fromEvent', async () => {
+  const dir = makeApp();
+  const event = join(tmpdir(), `harness-dispatch-${process.pid}.json`);
+  try {
+    assert.match((await harness(['alert', dir])).stderr, /harness alert reads an event from a file\. Give one with --event, or run it in a repository_dispatch workflow\./);
+    writeFileSync(event, '{ broken');
+    assert.match((await harness(['alert', '--event', event, dir])).stderr, /Couldn't read the event in .*: /);
+    writeFileSync(event, JSON.stringify({ client_payload: { page: '/cart' } }));
+    assert.match((await harness(['alert', dir], { GITHUB_EVENT_PATH: event })).stderr, /No plugin in the config reads events\. Add one with fromEvent, such as the real-user plugin\./);
+
+    writeFileSync(
+      join(dir, 'harness.config.mjs'),
+      `export default { plugins: [{ id: 'field', name: 'Field', metrics: [], needs: {}, async fromEvent(e) {
+        return e.page ? [{ id: 'slow:' + e.page, title: e.page + ' is slow for real users', subject: { kind: 'page', key: e.page, label: e.page }, source: 'field', summary: 'People wait.', ...(e.fix ? { fix: 'Load less.' } : {}) }] : [];
+      } }] };\n`,
+    );
+    const run = await harness(['alert', '--json', dir], { GITHUB_EVENT_PATH: event });
+    assert.equal(run.code, 0, run.stderr);
+    const result = JSON.parse(run.stdout);
+    assert.equal(result.issues[0].key, 'field:field:slow:/cart', 'the repository_dispatch payload is read from client_payload');
+    assert.match(result.issues[0].body, /^People wait\.\n\n## Check a fix\n\nThis came from real users, so no check in the suite covers it yet\./);
+    assert.match(result.issues[0].body, /<!-- harness-issue: field:field:slow:\/cart -->$/);
+    assert.match(result.note, /GITHUB_TOKEN or GITHUB_REPOSITORY is missing/);
+
+    writeFileSync(event, JSON.stringify({ client_payload: { other: 1 }, page: '/home', fix: true }));
+    const direct = await harness(['alert', `--event=${event}`, dir]);
+    assert.match(direct.stdout, /^Harness alert\n\nWould open {2}\/home is slow for real users/, 'a file given with --event is the payload itself');
+    const body = JSON.parse((await harness(['alert', '--json', '--event', event, dir])).stdout).issues[0].body;
+    assert.match(body, /\*\*Where to start:\*\* Load less\./);
+
+    writeFileSync(event, JSON.stringify({}));
+    assert.match((await harness(['alert', '--event', event, dir])).stdout, /The event named no problem to open an issue for\./);
+    assert.match((await harness(['alert', '--event'])).stderr, /--event needs a file/);
+  } finally {
+    rmSync(event, { force: true });
+  }
 });
