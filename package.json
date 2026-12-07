@@ -5,10 +5,11 @@
   "workspaces": [
     "packages/*",
     "packages/jankless-harness",
-    "packages/harness-lighthouse"
+    "packages/harness-lighthouse",
+    "packages/harness-soak"
   ],
   "scripts": {
-    "build": "npm run build -w harness && npm run build -w bloatless && npm run build -w jankless-harness && npm run build -w harness-lighthouse",
+    "build": "npm run build -w harness && npm run build -w bloatless && npm run build -w jankless-harness && npm run build -w harness-lighthouse && npm run build -w harness-soak",
     "test": "npm run build -w harness && npm test --workspaces",
     "typecheck": "npm run build -w harness && npm run typecheck --workspaces"
   }

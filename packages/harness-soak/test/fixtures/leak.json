@@ -1,0 +1,189 @@
+{
+ "result": {
+  "label": "Open and close the drawer",
+  "passes": 40,
+  "warmup": 5,
+  "baseline": {
+   "heap": 1661300,
+   "nodes": 119,
+   "listeners": 20,
+   "documents": 1
+  },
+  "after": {
+   "heap": 1930796,
+   "nodes": 854,
+   "listeners": 55,
+   "documents": 1
+  },
+  "samples": [
+   {
+    "pass": 0,
+    "heap": 1661300,
+    "nodes": 119,
+    "listeners": 20,
+    "documents": 1
+   },
+   {
+    "pass": 1,
+    "heap": 1670964,
+    "nodes": 140,
+    "listeners": 21,
+    "documents": 1
+   },
+   {
+    "pass": 2,
+    "heap": 1671640,
+    "nodes": 161,
+    "listeners": 22,
+    "documents": 1
+   },
+   {
+    "pass": 3,
+    "heap": 1678428,
+    "nodes": 182,
+    "listeners": 23,
+    "documents": 1
+   }
+  ],
+  "trends": {
+   "nodes": {
+    "perPass": 21,
+    "r2": 1,
+    "total": 735,
+    "shape": "linear"
+   },
+   "listeners": {
+    "perPass": 1,
+    "r2": 1,
+    "total": 35,
+    "shape": "linear"
+   },
+   "heap": {
+    "perPass": 5428.162008302036,
+    "r2": 0.4699794508824957,
+    "total": 269496,
+    "shape": "step",
+    "stepAtPass": 4
+   }
+  },
+  "failures": [
+   {
+    "metric": "listeners",
+    "growth": 35,
+    "threshold": 0,
+    "trend": {
+     "perPass": 1,
+     "r2": 1,
+     "total": 35,
+     "shape": "linear"
+    }
+   },
+   {
+    "metric": "nodes",
+    "growth": 735,
+    "threshold": 100,
+    "trend": {
+     "perPass": 21,
+     "r2": 1,
+     "total": 735,
+     "shape": "linear"
+    }
+   }
+  ],
+  "leaking": true,
+  "thresholds": {
+   "nodes": 100,
+   "listeners": 0,
+   "heap": null
+  },
+  "clock": {
+   "enabled": true,
+   "advanceMs": 18000,
+   "virtualElapsedMs": 730000
+  },
+  "exposeGc": true,
+  "responseTimeouts": 0,
+  "diagnosis": {
+   "detached": [
+    {
+     "className": "Detached <p>",
+     "baseline": 20,
+     "after": 370,
+     "delta": 350,
+     "retainerPath": [
+      {
+       "node": "Window"
+      },
+      {
+       "node": "EventListener"
+      },
+      {
+       "node": "onResize",
+       "kind": "closure",
+       "edge": {
+        "type": "context",
+        "name": "panel"
+       }
+      },
+      {
+       "node": "<section class=\"drawer\">"
+      },
+      {
+       "node": "<p>"
+      }
+     ]
+    },
+    {
+     "className": "Detached <section>",
+     "baseline": 5,
+     "after": 40,
+     "delta": 35,
+     "retainerPath": [
+      {
+       "node": "Window"
+      },
+      {
+       "node": "EventListener"
+      },
+      {
+       "node": "onResize",
+       "kind": "closure",
+       "edge": {
+        "type": "context",
+        "name": "panel"
+       }
+      },
+      {
+       "node": "<section class=\"drawer\">"
+      }
+     ]
+    }
+   ],
+   "objects": [
+    {
+     "name": "HTMLParagraphElement",
+     "delta": 361
+    },
+    {
+     "name": "HTMLElement",
+     "delta": 36
+    },
+    {
+     "name": "Object",
+     "delta": 35
+    },
+    {
+     "name": "onResize",
+     "kind": "closure",
+     "delta": 35
+    },
+    {
+     "name": "(anonymous)",
+     "kind": "closure",
+     "delta": 15
+    }
+   ]
+  }
+ },
+ "report": "Memory leak detected in \"Open and close the drawer\".\n\n  Listeners      +35  (threshold 0)    \u2581\u2581\u2582\u2582\u2582\u2582\u2583\u2583\u2583\u2583\u2584\u2584\u2584\u2584\u2585\u2585\u2585\u2586\u2586\u2586\u2586\u2587\u2587\u2588  +1.0 per pass, R\u00b2=1.00\n\n  DOM nodes     +735  (threshold 100)  \u2581\u2581\u2582\u2582\u2582\u2582\u2583\u2583\u2583\u2583\u2584\u2584\u2584\u2584\u2585\u2585\u2585\u2586\u2586\u2586\u2586\u2587\u2587\u2588  +21.0 per pass, R\u00b2=1.00\n\n  Heap       +16.22%  (reported only)  \u2581\u2581\u2581\u2587\u2587\u2587\u2587\u2587\u2587\u2587\u2587\u2587\u2587\u2587\u2587\u2587\u2587\u2587\u2588\u2588\u2588\u2588\u2588\u2588  1.58 MB \u2192 1.84 MB\n\n  Each pass leaks 21 nodes and 1 listener.\n  This all assumes your flow ends where it started. If it adds to the page on purpose, it\n  will grow no matter what.\n\n  A listener on window is still registered. Its callback `onResize` still references the\n  <section class=\"drawer\"> element.\n\n    window \u2192 EventListener \u2192 onResize() \u2192 <section class=\"drawer\">\n\n  40 passes x 18s of virtual time = 12m of app time."
+}
