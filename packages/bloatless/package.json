@@ -54,6 +54,6 @@
     "typescript": "^5.9.0"
   },
   "dependencies": {
-    "harness": "0.1.0"
+    "stayfast": "0.1.0"
   }
 }

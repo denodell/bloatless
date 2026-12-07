@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { detectProject, type Brief, type Budget, type Finding as HarnessFinding, type MeasureContext, type MeasurementPlugin, type Project } from 'harness';
+import { detectProject, type Brief, type Budget, type Finding as StayfastFinding, type MeasureContext, type MeasurementPlugin, type Project } from 'stayfast';
 import { findSondaReport, sondaAdapter } from './adapters/sonda.ts';
 import { analyze } from './analyze.ts';
 import { explain } from './explain.ts';
@@ -55,7 +55,7 @@ export function bloatless(options: BloatlessOptions = {}): MeasurementPlugin {
           subject: { kind: 'page' as const, key: p.name, label: p.name },
           samples: [p.compressedBytes],
         })),
-        findings: report.findings.map(toHarnessFinding),
+        findings: report.findings.map(toStayfastFinding),
         artifacts: [{ label: 'module map', path: join(ctx.cacheDir, MAP_FILE) }],
         notes: map.notes,
       };
@@ -95,7 +95,7 @@ function readMap(ctx: MeasureContext, options: BloatlessOptions): ModuleMap {
   return sondaAdapter(project.root, report);
 }
 
-function toHarnessFinding(f: Finding): HarnessFinding {
+function toStayfastFinding(f: Finding): StayfastFinding {
   const page = f.pages[0] ?? '/';
   return {
     id: f.key,

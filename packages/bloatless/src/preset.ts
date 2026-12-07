@@ -1,4 +1,4 @@
-import { measureCurrent, parseJourneys, parseSize, type Brand, type ExtraCommand, type Project, type Runtime, type UserConfig } from 'harness';
+import { measureCurrent, parseJourneys, parseSize, type Brand, type ExtraCommand, type Project, type Runtime, type UserConfig } from 'stayfast';
 import { bloatless } from './plugin.ts';
 import { loadMap } from './plugin.ts';
 import { formatWhy, why } from './why.ts';
@@ -13,7 +13,7 @@ export const BLOATLESS: Brand = {
 };
 
 /**
- * Without a harness.config.ts, settings come from a "bloatless" key in package.json:
+ * Without a stayfast.config.ts, settings come from a "bloatless" key in package.json:
  *
  *   "bloatless": { "budgets": { "/": "150 KB", "*": "200 KB" }, "journeys": [...] }
  */

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { detectProject } from 'harness';
+import { detectProject } from 'stayfast';
 import { findInlineData, isFile, normalizeId, packageFor, pageNameFromHtml } from '../src/adapters/shared.ts';
 import { analyze } from '../src/analyze.ts';
 import { explain, findFinding } from '../src/explain.ts';
