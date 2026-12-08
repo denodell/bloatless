@@ -42,7 +42,7 @@ test('a repository_dispatch alert becomes one issue per problem, and the next al
     req.on('data', (c) => (body += c));
     req.on('end', () => {
       res.setHeader('content-type', 'application/json');
-      if (req.url!.startsWith('/repos/den/shop/issues?')) return res.end(JSON.stringify(opened.map((o, i) => ({ body: o.body, html_url: `https://github.test/issues/${i + 1}` }))));
+      if (req.url!.startsWith('/repos/den/shop/issues?')) return res.end(JSON.stringify(opened.map((o, i) => ({ body: o.body, labels: o.labels.map((name) => ({ name })), html_url: `https://github.test/issues/${i + 1}` }))));
       if (req.url!.startsWith('/repos/den/shop/labels/')) return res.end('{}');
       opened.push(JSON.parse(body));
       res.end(JSON.stringify({ html_url: `https://github.test/issues/${opened.length}` }));
@@ -54,7 +54,7 @@ test('a repository_dispatch alert becomes one issue per problem, and the next al
     const run = await stayfast(['alert', dir], env);
     assert.equal(run.code, 0, run.stderr);
     assert.match(run.stdout, /Opened {2}INP on \/catalog went from 180 ms to 412 ms for real users\n {2}https:\/\/github\.test\/issues\/1\nOpened {2}CLS on \/product is 0\.24 for real users/);
-    assert.deepEqual(opened[0]!.labels, ['perf:investigate']);
+    assert.deepEqual(opened[0]!.labels, ['stayfast:investigate', 'stayfast']);
     assert.match(opened[0]!.body, /^Measured on v1\.4\.2, at the 75th percentile\. The slow interactions are clicks and taps on button\.filter\./);
     assert.match(opened[0]!.body, /\*\*Where to start:\*\* Break up the work in the event handlers for button\.filter/);
     assert.match(opened[0]!.body, /<!-- stayfast-issue: field:realUsers:INP:\/catalog:button\.filter -->$/);

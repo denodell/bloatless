@@ -12,8 +12,8 @@ import { formatDelta, formatValue } from './units.ts';
 import { verify } from './verify.ts';
 import { measureCurrent, quickPlugins } from './versions.ts';
 
-/** The first of the four states an issue moves through. The agent workflow starts on this label. */
-export const FIRST_LABEL = 'perf:investigate';
+/** The label for one of the four states an issue moves through, such as stayfast:investigate. The agent workflow starts on the first. */
+export const stateLabel = (brand: Brand, state: 'investigate' | 'fix' | 'review' | 'verify') => `${brand.command}:${state}`;
 
 export interface IssuesOptions {
   brand: Brand;
@@ -72,7 +72,7 @@ export const issueMarker = (brand: Brand, key: string) => `<!-- ${brand.command}
 /**
  * After merge: compare this commit with the last good one, and open an issue for each
  * measurement that got worse or went over budget and each new finding, unless one is
- * already open. Each issue starts in perf:investigate, with its brief as the body.
+ * already open. Each issue starts in the investigate state, with its brief as the body.
  */
 export async function runIssues(dir: string, options: IssuesOptions): Promise<IssuesResult> {
   const { brand } = options;
@@ -118,8 +118,12 @@ export async function runIssues(dir: string, options: IssuesOptions): Promise<Is
 export const NO_TOKEN = 'Not opening issues: GITHUB_TOKEN or GITHUB_REPOSITORY is missing. These are the issues it would open.';
 
 /**
- * Open each issue in perf:investigate unless one with the same key is already open, and set
+ * Open each issue in the investigate state unless one with the same key is already open, and set
  * each issue's url. Returns why nothing was posted, when nothing could be.
+ *
+ * Every issue also gets a label named after the command, which stays as the state labels change.
+ * Only issues with that label count as already open: anyone can paste a marker into an issue,
+ * but only people with triage access can add a label.
  */
 export async function postIssues(brand: Brand, env: NodeJS.ProcessEnv, issues: PlannedIssue[], status: (message: string) => void): Promise<string | undefined> {
   if (!issues.length) return undefined;
@@ -127,10 +131,11 @@ export async function postIssues(brand: Brand, env: NodeJS.ProcessEnv, issues: P
 
   const call = github(brand, env, 'issues: write');
   const repo = env.GITHUB_REPOSITORY;
+  const tracking = brand.command;
   const open: { body?: string; html_url: string }[] = [];
   for (let page = 1; page <= 10; page++) {
-    const batch: any[] = await call('GET', `/repos/${repo}/issues?state=open&per_page=100&page=${page}`);
-    open.push(...batch.filter((i) => !i.pull_request));
+    const batch: any[] = await call('GET', `/repos/${repo}/issues?state=open&labels=${encodeURIComponent(tracking)}&per_page=100&page=${page}`);
+    open.push(...batch.filter((i) => !i.pull_request && hasLabel(i, tracking)));
     if (batch.length < 100) break;
   }
   let labelReady = false;
@@ -143,22 +148,26 @@ export async function postIssues(brand: Brand, env: NodeJS.ProcessEnv, issues: P
       continue;
     }
     if (!labelReady) {
-      await ensureLabel(call, repo);
+      await ensureLabel(call, repo, stateLabel(brand, 'investigate'), 'd93f0b', 'A performance problem for the agent to investigate');
+      await ensureLabel(call, repo, tracking, 'ededed', `Opened by ${brand.name}`);
       labelReady = true;
     }
     status(`Opening an issue: ${issue.title}`);
-    const created = await call('POST', `/repos/${repo}/issues`, { title: issue.title, body: issue.body, labels: [FIRST_LABEL] });
+    const created = await call('POST', `/repos/${repo}/issues`, { title: issue.title, body: issue.body, labels: [stateLabel(brand, 'investigate'), tracking] });
     issue.url = created.html_url;
   }
   return undefined;
 }
 
-async function ensureLabel(call: ReturnType<typeof github>, repo: string) {
+const hasLabel = (issue: { labels?: (string | { name?: string })[] }, name: string) =>
+  (issue.labels ?? []).some((l) => (typeof l === 'string' ? l : l.name) === name);
+
+async function ensureLabel(call: ReturnType<typeof github>, repo: string, name: string, color: string, description: string) {
   try {
-    await call('GET', `/repos/${repo}/labels/${encodeURIComponent(FIRST_LABEL)}`);
+    await call('GET', `/repos/${repo}/labels/${encodeURIComponent(name)}`);
   } catch (err) {
     if (!(err instanceof Error) || !err.message.includes('returned 404')) throw err;
-    await call('POST', `/repos/${repo}/labels`, { name: FIRST_LABEL, color: 'd93f0b', description: 'A performance problem for the agent to investigate' });
+    await call('POST', `/repos/${repo}/labels`, { name, color, description });
   }
 }
 

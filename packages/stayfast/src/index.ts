@@ -10,7 +10,7 @@ export { measureCurrent, measureCommit, quickPlugins, cacheDir, fingerprint, fin
 export { compareVersions, allowance, budgetFor, type Comparison, type MetricChange, type FindingChange } from './compare.ts';
 export { verify, decide, type VerifyOptions, type VerifyResult } from './verify.ts';
 export { runCi, formatMarkdown, reasonFrom, ensureCommit, github, type CiOptions, type CiResult } from './ci.ts';
-export { runIssues, formatIssues, issueMarker, FIRST_LABEL, type IssuesOptions, type IssuesResult, type PlannedIssue } from './issues.ts';
+export { runIssues, formatIssues, issueMarker, stateLabel, type IssuesOptions, type IssuesResult, type PlannedIssue } from './issues.ts';
 export { runAlert, formatAlert, fieldIssue, readEvent, type AlertOptions, type AlertResult } from './alert.ts';
 export { postIssues } from './issues.ts';
 export { workflowFiles, writeWorkflows, formatWorkflows, STATES, type WrittenFile } from './workflows.ts';

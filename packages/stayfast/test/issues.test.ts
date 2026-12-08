@@ -63,7 +63,7 @@ test('issues opens what isn\'t already open, labels it, and finds it again next 
   const { dir, base } = regressedApp();
   const opened: { title: string; body: string; html_url: string }[] = [];
   const calls: string[] = [];
-  let labels = false;
+  const labels = new Set<string>();
   const api = createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
@@ -72,20 +72,23 @@ test('issues opens what isn\'t already open, labels it, and finds it again next 
       res.setHeader('content-type', 'application/json');
       if (req.url!.startsWith('/repos/den/locked/')) return res.writeHead(403).end('{}');
       if (req.url!.startsWith('/repos/den/app/issues?')) {
-        const existing = { body: 'Earlier\n<!-- stayfast-issue: metric:weight:bytes:/about -->', html_url: 'https://github.test/issues/1' };
-        const pr = { body: '<!-- stayfast-issue: metric:weight:bytes:/ -->', html_url: 'https://github.test/pull/2', pull_request: {} };
-        return res.end(JSON.stringify([existing, pr, { body: null, html_url: 'x' }, ...opened]));
+        assert.match(req.url!, /[?&]labels=stayfast&/);
+        const ours = [{ name: 'stayfast' }];
+        const existing = { body: 'Earlier\n<!-- stayfast-issue: metric:weight:bytes:/about -->', html_url: 'https://github.test/issues/1', labels: ours };
+        const pr = { body: '<!-- stayfast-issue: metric:weight:bytes:/ -->', html_url: 'https://github.test/pull/2', pull_request: {}, labels: ours };
+        const pasted = { body: '<!-- stayfast-issue: metric:weight:bytes:/ -->', html_url: 'https://github.test/issues/9', labels: [] };
+        return res.end(JSON.stringify([existing, pr, pasted, { body: null, html_url: 'x', labels: ours }, ...opened]));
       }
-      if (req.url === '/repos/den/app/labels/perf%3Ainvestigate') return labels ? res.end('{}') : res.writeHead(404).end('{}');
+      const label = /^\/repos\/den\/app\/labels\/(.+)$/.exec(req.url!);
+      if (label) return labels.has(decodeURIComponent(label[1]!)) ? res.end('{}') : res.writeHead(404).end('{}');
       if (req.url === '/repos/den/app/labels') {
-        labels = true;
-        assert.deepEqual(JSON.parse(body).name, 'perf:investigate');
+        labels.add(JSON.parse(body).name);
         return res.end('{}');
       }
       if (req.method === 'POST' && req.url === '/repos/den/app/issues') {
         const issue = JSON.parse(body);
-        assert.deepEqual(issue.labels, ['perf:investigate']);
-        opened.push({ ...issue, html_url: `https://github.test/issues/${opened.length + 3}` });
+        assert.deepEqual(issue.labels, ['stayfast:investigate', 'stayfast']);
+        opened.push({ ...issue, labels: issue.labels.map((name: string) => ({ name })), html_url: `https://github.test/issues/${opened.length + 3}` });
         return res.end(JSON.stringify(opened.at(-1)));
       }
       res.writeHead(500).end('{}');
@@ -100,7 +103,7 @@ test('issues opens what isn\'t already open, labels it, and finds it again next 
     assert.match(first.stderr, /Opening an issue: Page weight on \/ got worse/);
     assert.equal(opened.length, 1);
     assert.match(opened[0]!.body, new RegExp(`between \\[${base.slice(0, 7)}\\.\\.\\.[0-9a-f]{7}\\]\\(https://github\\.test/den/app/compare/${base}\\.\\.\\.[0-9a-f]{40}\\)`));
-    assert.ok(calls.includes('POST /repos/den/app/labels'), 'the label is created when the repo has none');
+    assert.deepEqual([...labels], ['stayfast:investigate', 'stayfast'], 'both labels are created when the repo has neither');
 
     const second = await stayfast(['issues', dir], env());
     assert.match(second.stdout, /Already open  Page weight on \/ got worse/);
@@ -165,7 +168,7 @@ test('workflows writes the four-state loop, keeps edited files, and replaces the
   assert.match(first.stdout, /PERF_BOT_TOKEN/);
 
   const agent = readFileSync(join(dir, '.github/workflows/perf-agent.yml'), 'utf8');
-  assert.match(agent, /if: contains\(fromJSON\('\["perf:investigate","perf:fix","perf:review","perf:verify"\]'\), github\.event\.label\.name\)/);
+  assert.match(agent, /if: contains\(fromJSON\('\["stayfast:investigate","stayfast:fix","stayfast:review","stayfast:verify"\]'\), github\.event\.label\.name\)/);
   assert.match(agent, /"args":\["stayfast","mcp"\]/);
   assert.match(agent, /--allowedTools 'Read,Edit,Write,Glob,Grep,mcp__perf__check,mcp__perf__explain,mcp__perf__verify,mcp__perf__review,Bash\(git:\*\),Bash\(gh:\*\)'/);
   assert.match(readFileSync(join(dir, '.github/workflows/perf.yml'), 'utf8'), /run: npx stayfast issues \$\{\{ github\.event_name == 'schedule' && '--nightly' \|\| '' \}\}/);

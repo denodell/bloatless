@@ -1,12 +1,11 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { FIRST_LABEL } from './issues.ts';
 import type { Runtime } from './runtime.ts';
 
 /**
  * The after-merge loop as files in the project: a workflow that measures pull requests and
  * opens issues on main, one that opens issues from real-user alerts, one that runs the agent
- * when an issue's perf: label changes, one that moves an issue to perf:verify when its fix
+ * when an issue's state label changes, one that moves an issue to the verify state when its fix
  * merges, and the agent's prompt for each state.
  */
 
@@ -20,7 +19,7 @@ export interface WrittenFile {
 export function workflowFiles(runtime: Runtime): Record<string, string> {
   const cmd = runtime.brand.command;
   const tools = ['check', 'explain', 'verify', 'review', ...(runtime.commands ?? []).map((c) => c.name)].map((t) => `mcp__perf__${t}`).join(',');
-  const labels = JSON.stringify(STATES.map((s) => `perf:${s}`));
+  const labels = JSON.stringify(STATES.map((s) => `${cmd}:${s}`));
   const setup = `      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
@@ -102,7 +101,7 @@ ${setup}
       - id: state
         env:
           LABEL: \${{ github.event.label.name }}
-        run: echo "name=\${LABEL#perf:}" >> "$GITHUB_OUTPUT"
+        run: echo "name=\${LABEL#${cmd}:}" >> "$GITHUB_OUTPUT"
 
       - uses: anthropics/claude-code-action@v1
         with:
@@ -131,7 +130,7 @@ jobs:
           BRANCH: \${{ github.head_ref }}
         run: |
           gh issue edit "\${BRANCH#perf/issue-}" --repo "$GITHUB_REPOSITORY" \\
-            --remove-label perf:review --add-label perf:verify
+            --remove-label ${cmd}:review --add-label ${cmd}:verify
 `,
 
     '.github/perf/investigate.md': `# Investigate a performance problem
@@ -150,7 +149,7 @@ command uses \`--nightly\`, set \`nightly: true\` on every \`verify\` call below
    \`explain\` for any finding on the same page or journey.
 4. Comment on the issue with the commit, the cause, the files involved and the receipts that show it.
    Name the smallest change you'd expect to fix it.
-5. Move the issue on with \`gh issue edit <number> --remove-label ${FIRST_LABEL} --add-label perf:fix\`.
+5. Move the issue on with \`gh issue edit <number> --remove-label ${cmd}:investigate --add-label ${cmd}:fix\`.
 
 If the issue's hidden marker starts with \`field:\`, it came from real users and no check covers it yet.
 Before step 1, write one that reproduces it: a journey that does what the issue describes, or the page
@@ -176,10 +175,10 @@ the investigation. If its "Check a fix" command uses \`--nightly\`, set \`nightl
    the ${cmd} config or the tests.
 4. Call the \`verify\` tool before committing. It compares your change with the last commit. If it doesn't
    report ok and improved, try again. If you can't get there, comment on the issue with what you tried,
-   move the issue back to \`perf:investigate\` and stop.
+   move the issue back to \`${cmd}:investigate\` and stop.
 5. Commit the change, push the branch and open a draft pull request. Its description says
    \`Part of #<number>\` and includes the verify receipt.
-6. Move the issue on with \`gh issue edit <number> --remove-label perf:fix --add-label perf:review\`.
+6. Move the issue on with \`gh issue edit <number> --remove-label ${cmd}:fix --add-label ${cmd}:review\`.
 `,
 
     '.github/perf/review.md': `# Review a performance fix
@@ -197,9 +196,9 @@ agent's context. Your job is to find what's wrong with the fix.
 4. Also check that the change doesn't touch budgets, the ${cmd} config or the tests, and that the cause
    in the investigation explains the problem in the issue.
 5. If you find a problem, comment on the pull request with it, move the issue back with
-   \`gh issue edit <number> --remove-label perf:review --add-label perf:fix\` and stop.
+   \`gh issue edit <number> --remove-label ${cmd}:review --add-label ${cmd}:fix\` and stop.
 6. If you don't, mark the pull request ready with \`gh pr ready <pr>\` and comment on it with what you
-   checked. Leave the issue in \`perf:review\` for a person to review and merge.
+   checked. Leave the issue in \`${cmd}:review\` for a person to review and merge.
 `,
 
     '.github/perf/verify.md': `# Verify a merged performance fix
@@ -211,7 +210,7 @@ The fix for the issue in your instructions has merged into main.
    \`browser\` set to false. If the issue's "Check a fix" command uses \`--nightly\`, set \`nightly: true\`.
 3. If nothing is worse, close the issue with a comment that includes the receipt.
 4. If something is still worse, comment with the receipt and how much the fix helped, and move the
-   issue back with \`gh issue edit <number> --remove-label perf:verify --add-label ${FIRST_LABEL}\`,
+   issue back with \`gh issue edit <number> --remove-label ${cmd}:verify --add-label ${cmd}:investigate\`,
    so a fix that only partly worked goes around again.
 `,
   };

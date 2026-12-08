@@ -34,7 +34,7 @@ export function readEvent(options: Pick<AlertOptions, 'brand' | 'event' | 'env'>
 /**
  * Real-user data reports problems that already happened, so there's nothing to measure: each
  * plugin with fromEvent turns the event into findings, and each finding becomes an issue in
- * perf:investigate, unless one is already open.
+ * the investigate state, unless one is already open.
  */
 export async function runAlert(options: AlertOptions): Promise<AlertResult> {
   const { brand } = options;
